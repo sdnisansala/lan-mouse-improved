@@ -120,7 +120,7 @@ dnf install lan-mouse
 <details>
     <summary>MacOS</summary>
 
-- Download the package for your Mac (Intel or ARM) from the releases page
+- Download the Intel Mac package from the releases page. An Apple Silicon package is built separately on demand and may be unavailable while GitHub's ARM64 runners are experiencing capacity issues.
 - Unzip it
 - Remove the quarantine with `xattr -rd com.apple.quarantine "Lan Mouse.app"`
 - Launch the app

@@ -74,13 +74,13 @@ jobs:
   windows-release-build:
     runs-on: windows-latest
     steps:
-    - uses: actions/setup-python@v5
+    - uses: actions/setup-python@v6
       with:
         python-version: '3.11'
     # needed for cache restore
     - name: create gtk dir
       run: mkdir C:\gtk-build\gtk\x64\release
-    - uses: actions/cache@v3
+    - uses: actions/cache@v5
       id: cache
       with:
         path: c:/gtk-build/gtk/x64/release/**
@@ -151,6 +151,9 @@ jobs:
         path: target/release/bundle/osx/lan-mouse-macos-intel.zip
 
   macos-arm64-release-build:
+    # The GitHub-hosted macOS ARM64 pool is intermittently failing to assign
+    # runners. Preserve this package build as an on-demand workflow run.
+    if: github.event_name == 'workflow_dispatch'
     runs-on: macos-15
     steps:
     - uses: actions/checkout@v6
@@ -182,22 +185,30 @@ jobs:
   release:
     name: "Release"
     needs: [windows-release-build, linux-release-build, linux-arm64-release-build, macos-release-build, macos-arm64-release-build]
+    if: >-
+      always() &&
+      needs.windows-release-build.result == 'success' &&
+      needs.linux-release-build.result == 'success' &&
+      needs.linux-arm64-release-build.result == 'success' &&
+      needs.macos-release-build.result == 'success' &&
+      (needs.macos-arm64-release-build.result == 'success' || needs.macos-arm64-release-build.result == 'skipped')
     runs-on: "ubuntu-latest"
     steps:
     - name: Download build artifacts
-      uses: actions/download-artifact@v4
+      uses: actions/download-artifact@v8
     - name: Get short SHA
       id: vars
       run: echo "short_sha=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
     - name: Create Pre-Release
       if: ${{ !startsWith(github.ref, 'refs/tags/') }}
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         tag_name: ${{ format('{0}-{1}', github.event.inputs.name || github.ref_name, steps.vars.outputs.short_sha) }}
         name: ${{ format('{0}-{1}', github.event.inputs.name || github.ref_name, steps.vars.outputs.short_sha) }}
         prerelease: true
         generate_release_notes: true
+        fail_on_unmatched_files: false
         files: |
           lan-mouse-linux-x86_64/lan-mouse-linux-x86_64
           lan-mouse-linux-x86_64/target/release/bundle/deb/lan-mouse_*.deb
@@ -210,11 +221,12 @@ jobs:
           lan-mouse-windows-x86_64/lan-mouse-windows-x86_64.zip
     - name: Create Tagged Release
       if: startsWith(github.ref, 'refs/tags/')
-      uses: softprops/action-gh-release@v2
+      uses: softprops/action-gh-release@v3
       with:
         token: ${{ secrets.GITHUB_TOKEN }}
         name: ${{ github.ref_name }}
         generate_release_notes: true
+        fail_on_unmatched_files: false
         files: |
           lan-mouse-linux-x86_64/lan-mouse-linux-x86_64
           lan-mouse-linux-x86_64/target/release/bundle/deb/lan-mouse_*.deb

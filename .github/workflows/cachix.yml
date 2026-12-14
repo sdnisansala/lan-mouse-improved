@@ -15,10 +15,9 @@ jobs:
   nix:
     strategy:
       matrix:
-        os:
-          - ubuntu-latest
-          - macos-15-intel
-          - macos-latest
+        # Keep the Apple Silicon cache build available on demand; hosted ARM64
+        # macOS runner allocation failures should not fail normal CI runs.
+        os: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-latest","macos-15-intel","macos-latest"]' || '["ubuntu-latest","macos-15-intel"]') }}
     name: "Build"
     runs-on: ${{ matrix.os }}
     steps:
