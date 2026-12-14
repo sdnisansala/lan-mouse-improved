@@ -90,9 +90,11 @@ exec_dir="$(cd "$(dirname "$exec_path")" && pwd)"
 # plain global works even across the recursion.
 unresolved=""
 
-# Records which library each bundled file name came from, as
-# "<base_name> <device>:<inode> <source_path>" lines, to detect collisions.
+# Records each load-command name, source identity, source path, and bundled
+# file name. Nix can provide different libraries with the same load-command
+# name through separate dependency trees.
 bundled_from=""
+BUNDLED_NAME=""
 
 # Identify a file by device and inode, following symlinks, so that the same
 # library reached through different paths is recognised as one library rather
@@ -199,7 +201,7 @@ strip_dependency_rpaths() {
 }
 
 # Copy a library into the Frameworks directory unless it is already there, give
-# it an install name of @rpath/<base_name> and recursively process its own
+# it an install name of @rpath/<bundled_name> and recursively process its own
 # dependencies.
 #
 # Usage: bundle_lib <base_name> <source_path>
@@ -207,13 +209,12 @@ strip_dependency_rpaths() {
 bundle_lib() {
   local base_name="$1"
   local source_path="$2"
-  local dest="$fwks_path/$base_name"
-  local source_id previous
+  local dest source_id previous previous_dest dest_name source_hash stem extension
 
   # A reference the bundle already satisfies resolves to the copy itself. This
   # covers a dylib's own install name, which shows up in its `otool -L` output.
   case "$source_path" in
-    "$fwks_path"/* ) return 0;;
+    "$fwks_path"/* ) BUNDLED_NAME="$base_name"; return 0;;
   esac
 
   if [ ! -e "$source_path" ]; then
@@ -222,31 +223,37 @@ bundle_lib() {
   fi
 
   source_id="$(file_id "$source_path")"
+  previous_dest="$(printf '%s' "$bundled_from" \
+    | awk -v name="$base_name" -v id="$source_id" '$1 == name && $2 == id { print $4; exit }')"
+  if [ -n "$previous_dest" ]; then
+    BUNDLED_NAME="$previous_dest"
+    return 0
+  fi
   previous="$(printf '%s' "$bundled_from" \
     | awk -v name="$base_name" '$1 == name { print $2; exit }')"
 
   if [ -n "$previous" ]; then
-    # Frameworks is flat, so a file name identifies a library. Two different
-    # libraries sharing one name cannot both be bundled, and the second
-    # binary's reference would be pointed at the first library instead -- a
-    # mismatch that only shows up as a missing symbol at runtime. Bundling
-    # these would mean giving them distinct names or nesting them, so refuse
-    # rather than produce a bundle that is quietly wrong.
-    if [ "$previous" != "$source_id" ]; then
-      echo >&2
-      echo "$0: two different libraries are both named $base_name:" >&2
-      printf '%s' "$bundled_from" \
-        | awk -v name="$base_name" '$1 == name { print "  " $3 }' >&2
-      echo "  $source_path" >&2
-      exit 1
+    # The Frameworks directory is flat. Give a second library with the same
+    # install-name basename a stable, source-specific name, then rewrite its
+    # dependents to that name so each one loads the matching library.
+    source_hash="$(printf '%s' "$source_path" | shasum -a 256 | awk '{ print substr($1, 1, 16) }')"
+    if [[ "$base_name" == *.* ]]; then
+      stem="${base_name%.*}"
+      extension=".${base_name##*.}"
+    else
+      stem="$base_name"
+      extension=""
     fi
-
-    # Same library, already bundled.
-    return 0
+    dest_name="${stem}-${source_hash}${extension}"
+    echo "Renaming duplicate $base_name to $dest_name for $source_path"
+  else
+    dest_name="$base_name"
   fi
 
-  bundled_from="$bundled_from$base_name $source_id $source_path
+  dest="$fwks_path/$dest_name"
+  bundled_from="$bundled_from$base_name $source_id $source_path $dest_name
 "
+  BUNDLED_NAME="$dest_name"
 
   # Left over from an earlier run: its references were fixed then, so there is
   # nothing to copy or walk.
@@ -259,8 +266,8 @@ bundle_lib() {
   # Ensure the copied dylib is writable so that xattr -rd /path/to/Lan\ Mouse.app works.
   chmod 644 "$dest"
 
-  echo "Updating $dest to have install_name of @rpath/$base_name..."
-  install_name_tool -id "@rpath/$base_name" "$dest"
+  echo "Updating $dest to have install_name of @rpath/$dest_name..."
+  install_name_tool -id "@rpath/$dest_name" "$dest"
 
   # Recursively process this dylib. Pass the directory it came from so that
   # @loader_path references can still be resolved against it.
@@ -276,6 +283,7 @@ bundle_lib() {
     install_name_tool -add_rpath '@loader_path/.' "$dest"
   fi
 
+  BUNDLED_NAME="$dest_name"
   return 0
 }
 
@@ -298,7 +306,7 @@ bundle_lib() {
 fix_references() {
   local bin="$1"
   local origin_dir="${2:-$(dirname "$bin")}"
-  local libs relative_libs old_path ref base_name source_path
+  local libs relative_libs old_path ref base_name source_path bundled_name
 
   # Get all libraries under the selected dependency prefix. The trailing slash
   # prevents a prefix like /nix/store from matching /nix/store-testing.
@@ -323,8 +331,9 @@ fix_references() {
       continue
     fi
 
-    echo "Updating $bin to reference @rpath/$base_name..."
-    install_name_tool -change "$old_path" "@rpath/$base_name" "$bin"
+    bundled_name="$BUNDLED_NAME"
+    echo "Updating $bin to reference @rpath/$bundled_name..."
+    install_name_tool -change "$old_path" "@rpath/$bundled_name" "$bin"
   done <<< "$libs"
 
   while IFS= read -r ref; do
@@ -334,11 +343,12 @@ fix_references() {
 
     base_name="$(basename "$ref")"
 
-    if [ -e "$fwks_path/$base_name" ]; then
-      # Already bundled. This also covers a dylib's own install name, which
-      # shows up in its own `otool -L` output.
+    if source_path="$(resolve_ref "$ref" "$origin_dir" "$bin")"; then
+      :
+    elif [ -e "$fwks_path/$base_name" ]; then
+      # Use an existing copy if the original reference no longer resolves.
       source_path="$fwks_path/$base_name"
-    elif ! source_path="$(resolve_ref "$ref" "$origin_dir" "$bin")"; then
+    else
       echo "Warning: Could not resolve $ref referenced by $bin" >&2
       unresolved="$unresolved  $ref (referenced by $bin)
 "
@@ -351,17 +361,14 @@ fix_references() {
       continue
     fi
 
-    # An @rpath reference can stay as it is -- it resolves to the Frameworks
-    # directory through the RPATHs in the load chain. @loader_path and
-    # @executable_path are relative to the loading binary and to the
-    # executable, which is wrong once the library has been moved into
-    # Frameworks, so rewrite those to @rpath.
-    case "$ref" in
-      @rpath/* ) ;;
-      * )
-        echo "Updating $bin to reference @rpath/$base_name..."
-        install_name_tool -change "$ref" "@rpath/$base_name" "$bin";;
-    esac
+    bundled_name="$BUNDLED_NAME"
+    # Rewrite each load command to the selected bundle name. This converts
+    # loader/executable-relative paths and handles libraries renamed to resolve
+    # a basename collision.
+    if [ "$ref" != "@rpath/$bundled_name" ]; then
+      echo "Updating $bin to reference @rpath/$bundled_name..."
+      install_name_tool -change "$ref" "@rpath/$bundled_name" "$bin"
+    fi
   done <<< "$relative_libs"
 }
 
