@@ -1,6 +1,6 @@
 # Lan Mouse Improved
 
-[![Rust](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/rust.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/rust.yml) [![Nix](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/cachix.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/cachix.yml) [![Flatpak](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/flatpak.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/flatpak.yml) [![Release](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/release.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/release.yml)
+[![Rust](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/rust.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/rust.yml) [![Nix](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/cachix.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/cachix.yml) [![Flatpak](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/flatpak.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/flatpak.yml) [![Release](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/release.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/release.yml) [![Arch repository](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/arch-repo.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/arch-repo.yml)
 
 [![License: GPL-3.0-or-later](https://img.shields.io/github/license/sdnisansala/lan-mouse-improved)](LICENSE)
 
@@ -89,6 +89,8 @@ Lan Mouse can be installed from the [official repositories](https://archlinux.or
 ```sh
 pacman -S lan-mouse
 ```
+
+The improved fork is available for x86_64 through a [GitHub-hosted pacman repository](arch/README.md). It conflicts with the official package because both install the same `lan-mouse` executable and desktop entry.
 
 The prerelease version (following `main`) is available on the AUR:
 

@@ -1,0 +1,26 @@
+pkgbase = lan-mouse-improved
+	pkgdesc = Software KVM fork with clipboard sharing (GTK desktop frontend)
+	pkgver = 0.11.0.r0.g0000000
+	pkgrel = 1
+	url = https://github.com/sdnisansala/lan-mouse-improved
+	arch = x86_64
+	license = GPL-3.0-or-later
+	makedepends = cargo
+	makedepends = desktop-file-utils
+	makedepends = git
+	makedepends = pkgconf
+	depends = gcc-libs
+	depends = glib2
+	depends = gtk4
+	depends = hicolor-icon-theme
+	depends = libadwaita
+	depends = libx11
+	depends = libxtst
+	optdepends = firewalld: for the provided firewalld service definition
+	provides = lan-mouse
+	conflicts = lan-mouse
+	options = !lto
+	source = lan-mouse-improved::git+https://github.com/sdnisansala/lan-mouse-improved.git#branch=main
+	sha256sums = SKIP
+
+pkgname = lan-mouse-improved

@@ -6,12 +6,32 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     mc:Ignorable="d"
     Title="Lan Mouse">
-    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+    <Grid x:Name="RootGrid" Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
         <Grid.RowDefinitions>
+            <RowDefinition Height="32" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <Border Padding="28,22" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+        <Border x:Name="TitleBarSurface" Grid.Row="0" Height="32" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+            <TextBlock Text="Lan Mouse" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}" VerticalAlignment="Center" />
+        </Border>
+        <MenuBar Grid.Row="1">
+            <MenuBarItem Title="File">
+                <MenuFlyoutItem Text="Add device…" Click="AddDeviceMenu_Click" />
+                <MenuFlyoutSeparator />
+                <MenuFlyoutItem Text="Exit" Click="ExitMenu_Click" />
+            </MenuBarItem>
+            <MenuBarItem Title="View">
+                <MenuFlyoutItem Text="Settings…" Click="SettingsMenu_Click" />
+                <MenuFlyoutItem Text="Hide to tray" Click="HideToTrayMenu_Click" />
+            </MenuBarItem>
+            <MenuBarItem Title="Help">
+                <MenuFlyoutItem Text="Lan Mouse on GitHub" Click="OpenProjectMenu_Click" />
+                <MenuFlyoutItem Text="About Lan Mouse" Click="AboutMenu_Click" />
+            </MenuBarItem>
+        </MenuBar>
+        <Border x:Name="HeaderBorder" Grid.Row="2" Padding="28,22" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
             <Grid ColumnSpacing="16">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
@@ -24,7 +44,7 @@
                 <Button Grid.Column="1" x:Name="AddButton" Content="Add device" Click="AddDevice_Click" IsEnabled="False" />
             </Grid>
         </Border>
-        <ScrollViewer Grid.Row="1" Padding="28" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer Grid.Row="3" Padding="28" VerticalScrollBarVisibility="Auto">
             <StackPanel MaxWidth="920" HorizontalAlignment="Left" Spacing="24">
                 <StackPanel Spacing="6">
                     <TextBlock Text="Devices" Style="{StaticResource SubtitleTextBlockStyle}" />
@@ -37,6 +57,32 @@
                     </StackPanel>
                 </Border>
                 <StackPanel x:Name="DeviceList" Spacing="10" />
+                <Border x:Name="SettingsPanel" Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                    <StackPanel Spacing="16">
+                        <TextBlock Text="Settings" Style="{StaticResource SubtitleTextBlockStyle}" />
+                        <StackPanel Spacing="6">
+                            <TextBlock Text="Appearance" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                            <StackPanel Orientation="Horizontal" Spacing="18">
+                                <RadioButton x:Name="SystemThemeRadio" Content="System" Tag="System" GroupName="Appearance" Checked="AppearanceRadioButton_Checked" />
+                                <RadioButton x:Name="DarkThemeRadio" Content="Dark" Tag="Dark" GroupName="Appearance" Checked="AppearanceRadioButton_Checked" />
+                                <RadioButton x:Name="LightThemeRadio" Content="Light" Tag="Light" GroupName="Appearance" Checked="AppearanceRadioButton_Checked" />
+                            </StackPanel>
+                            <TextBlock x:Name="AppearanceStatusText" Text="System follows the Windows appearance setting." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Grid ColumnSpacing="24">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Spacing="4" VerticalAlignment="Center">
+                                <TextBlock Text="Launch when I sign in" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                                <TextBlock Text="Starts in the notification area. Open Lan Mouse from its tray icon." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="StartupStatusText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            </StackPanel>
+                            <ToggleSwitch x:Name="StartupToggle" Grid.Column="1" IsEnabled="False" Toggled="StartupToggle_Toggled" VerticalAlignment="Center" AutomationProperties.Name="Launch Lan Mouse when I sign in" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
                 <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
                     <StackPanel Spacing="8">
                         <TextBlock Text="This computer" Style="{StaticResource BodyStrongTextBlockStyle}" />

@@ -98,9 +98,6 @@ impl Service {
         let cert = crypto::load_or_generate_key_and_cert(config.cert_path())?;
         let public_key_fingerprint = crypto::certificate_fingerprint(&cert);
 
-        // create frontend communication adapter, exit if already running
-        let frontend_listener = AsyncFrontendListener::new().await?;
-
         let authorized_keys = Arc::new(RwLock::new(config.authorized_fingerprints()));
         // listener + connection
         let listener =
@@ -122,6 +119,11 @@ impl Service {
 
         // create dns resolver
         let resolver = DnsResolver::new()?;
+
+        // Bind the local frontend port only after the rest of the service
+        // initialized successfully, so clients cannot connect to a service
+        // that is about to exit during startup.
+        let frontend_listener = AsyncFrontendListener::new().await?;
 
         let port = config.port();
         let service = Self {
@@ -161,6 +163,16 @@ impl Service {
             self.activate_client(handle);
         }
 
+        let ctrl_c = async {
+            if let Err(error) = signal::ctrl_c().await {
+                log::warn!(
+                    "failed to install Ctrl+C handler; the service will keep running: {error}"
+                );
+                std::future::pending::<()>().await;
+            }
+        };
+        tokio::pin!(ctrl_c);
+
         loop {
             tokio::select! {
                 request = self.frontend_listener.next() => self.handle_frontend_request(request),
@@ -177,7 +189,7 @@ impl Service {
                     }
                 }
                 _ = self.config.changed() => self.handle_config_change(),
-                r = signal::ctrl_c() => break r.expect("failed to wait for CTRL+C"),
+                _ = &mut ctrl_c => break,
             }
         }
 

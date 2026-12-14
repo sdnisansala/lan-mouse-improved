@@ -21,7 +21,7 @@ Install the stable Rust toolchain, .NET 10 SDK, and Visual Studio 2026 with the 
 .\build-windows.ps1
 ```
 
-The script builds `lan-mouse.exe` without the GTK feature and creates an unsigned x64 MSIX plus the Store upload archive at `LanMouse.App/AppPackages/LanMouse.App_0.1.0.0_x64.msixupload`. Use `-NoPackage` to publish an unpackaged development build. The GPL license is included in the package under `Licenses/LICENSE`.
+The script builds `lan-mouse.exe` without the GTK feature and creates an unsigned x64 MSIX plus a Store upload archive under `LanMouse.App/AppPackages/`. Use `-NoPackage` to publish an unpackaged development build. The GPL license is included in the package under `Licenses/LICENSE`.
 
 ## Install the local test build
 

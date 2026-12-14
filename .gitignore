@@ -17,3 +17,4 @@ repo
 windows/LanMouse.App/bin/
 windows/LanMouse.App/obj/
 windows/LanMouse.App/AppPackages/
+arch/pkgdest/

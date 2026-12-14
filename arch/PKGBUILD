@@ -1,0 +1,47 @@
+pkgname=lan-mouse-improved
+pkgver=0.11.0.r0.g0000000
+pkgrel=1
+pkgdesc='Software KVM fork with clipboard sharing (GTK desktop frontend)'
+arch=('x86_64')
+url='https://github.com/sdnisansala/lan-mouse-improved'
+license=('GPL-3.0-or-later')
+depends=(
+  'gcc-libs'
+  'glib2'
+  'gtk4'
+  'hicolor-icon-theme'
+  'libadwaita'
+  'libx11'
+  'libxtst'
+)
+makedepends=('cargo' 'desktop-file-utils' 'git' 'pkgconf')
+optdepends=('firewalld: for the provided firewalld service definition')
+conflicts=('lan-mouse')
+provides=('lan-mouse')
+options=('!lto')
+source=("$pkgname::git+$url.git#branch=main")
+sha256sums=('SKIP')
+
+pkgver() {
+  cd "$srcdir/$pkgname"
+  local version
+  version=$(sed -n '/^\[package\]/,/^\[/{s/^version = "\([^"]*\)"$/\1/p;}' Cargo.toml | head -n1)
+  printf '%s.r%s.g%s\n' "$version" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+build() {
+  cd "$srcdir/$pkgname"
+  cargo build --release --locked
+}
+
+package() {
+  cd "$srcdir/$pkgname"
+
+  install -Dm0755 target/release/lan-mouse "$pkgdir/usr/bin/lan-mouse"
+  install -Dm0644 de.feschber.LanMouse.desktop "$pkgdir/usr/share/applications/de.feschber.LanMouse.desktop"
+  install -Dm0644 lan-mouse-gtk/resources/de.feschber.LanMouse.svg \
+    "$pkgdir/usr/share/icons/hicolor/scalable/apps/de.feschber.LanMouse.svg"
+  install -Dm0644 service/lan-mouse.service "$pkgdir/usr/lib/systemd/user/lan-mouse.service"
+  install -Dm0644 firewall/lan-mouse.xml "$pkgdir/usr/lib/firewalld/services/lan-mouse.xml"
+  install -Dm0644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

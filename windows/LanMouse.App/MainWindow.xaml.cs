@@ -2,16 +2,30 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using Windows.ApplicationModel;
 using Windows.ApplicationModel.DataTransfer;
+using Windows.Storage;
+using Windows.System;
+using Microsoft.UI;
 using Microsoft.UI.Dispatching;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using Windows.UI.ViewManagement;
 
 namespace LanMouse.App;
 
 public sealed partial class MainWindow : Window
 {
+    private enum AppearancePreference
+    {
+        System,
+        Dark,
+        Light
+    }
+
+    private const string AppearanceSettingKey = "appearancePreference";
     private readonly List<DeviceRow> _devices = [];
     private readonly CancellationTokenSource _lifetime = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -21,19 +35,297 @@ public sealed partial class MainWindow : Window
     private string _pendingHost = "";
     private string _pendingPosition = "right";
     private string? _lastClipboardText;
+    private readonly UISettings _uiSettings;
+    private readonly AppWindowTitleBar? _titleBar;
+    private readonly NotificationAreaIcon? _notificationAreaIcon;
+    private StartupTask? _startupTask;
+    private bool _updatingStartupToggle;
+    private AppearancePreference _appearancePreference = AppearancePreference.System;
+    private bool _updatingAppearanceControls;
+    private bool _isExiting;
 
-    public MainWindow()
+    public MainWindow(bool startToTray = false)
     {
         InitializeComponent();
+        LoadAppearancePreference();
+        try
+        {
+            var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+            var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "LanMouseTray.ico");
+            _notificationAreaIcon = new NotificationAreaIcon(
+                windowHandle,
+                iconPath,
+                ShowFromTray,
+                HideToTray,
+                ExitApplication);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Could not create the notification area icon: {ex}");
+        }
+        if (startToTray && _notificationAreaIcon is not null)
+            Activated += HideAfterStartupActivation;
+        AppWindow.Closing += OnAppWindowClosing;
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBarSurface);
+        if (AppWindowTitleBar.IsCustomizationSupported())
+        {
+            _titleBar = AppWindow.TitleBar;
+            TitleBarSurface.Padding = new Thickness(_titleBar.LeftInset, 0, _titleBar.RightInset, 0);
+            if (_titleBar.Height > 0) TitleBarSurface.Height = _titleBar.Height;
+            RootGrid.ActualThemeChanged += (_, _) => UpdateTitleBarTheme();
+            TitleBarSurface.SizeChanged += (_, _) => UpdateTitleBarLayout();
+            Activated += (_, _) => DispatcherQueue.TryEnqueue(UpdateTitleBarTheme);
+        }
+        _uiSettings = new UISettings();
+        _uiSettings.ColorValuesChanged += OnSystemColorsChanged;
+        ApplyAppearancePreference();
         Clipboard.ContentChanged += OnClipboardContentChanged;
         Closed += (_, _) =>
         {
             Clipboard.ContentChanged -= OnClipboardContentChanged;
+            _uiSettings.ColorValuesChanged -= OnSystemColorsChanged;
+            _notificationAreaIcon?.Dispose();
             _lifetime.Cancel();
             try { _serviceProcess?.Kill(); } catch { }
         };
+        _ = LoadStartupTaskAsync();
         _ = ConnectAsync(_lifetime.Token);
     }
+
+    private void HideAfterStartupActivation(object? sender, WindowActivatedEventArgs args)
+    {
+        Activated -= HideAfterStartupActivation;
+        DispatcherQueue.TryEnqueue(HideToTray);
+    }
+
+    private async Task LoadStartupTaskAsync()
+    {
+        try
+        {
+            _startupTask = await StartupTask.GetAsync("LanMouseStartupTask");
+            UpdateStartupTaskState(_startupTask.State);
+        }
+        catch (Exception ex)
+        {
+            StartupToggle.IsEnabled = false;
+            StartupStatusText.Text = "Sign-in startup is available in the installed Windows app.";
+            Debug.WriteLine($"Could not read the startup task: {ex}");
+        }
+    }
+
+    private async void StartupToggle_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_updatingStartupToggle) return;
+
+        StartupToggle.IsEnabled = false;
+        try
+        {
+            _startupTask ??= await StartupTask.GetAsync("LanMouseStartupTask");
+            if (StartupToggle.IsOn)
+                UpdateStartupTaskState(await _startupTask.RequestEnableAsync());
+            else
+            {
+                _startupTask.Disable();
+                UpdateStartupTaskState(_startupTask.State);
+            }
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Could not update the startup task: {ex}");
+            try
+            {
+                _startupTask = await StartupTask.GetAsync("LanMouseStartupTask");
+                UpdateStartupTaskState(_startupTask.State);
+            }
+            catch
+            {
+                _updatingStartupToggle = true;
+                StartupToggle.IsOn = false;
+                StartupToggle.IsEnabled = false;
+                _updatingStartupToggle = false;
+            }
+
+            StartupStatusText.Text = "Windows could not change the sign-in startup setting.";
+        }
+    }
+
+    private void UpdateStartupTaskState(StartupTaskState state)
+    {
+        _updatingStartupToggle = true;
+        StartupToggle.IsOn = state == StartupTaskState.Enabled;
+        StartupToggle.IsEnabled = state is StartupTaskState.Enabled or StartupTaskState.Disabled;
+        StartupStatusText.Text = state switch
+        {
+            StartupTaskState.Enabled => "Lan Mouse will start in the notification area when you sign in.",
+            StartupTaskState.Disabled => "Lan Mouse won't start when you sign in.",
+            StartupTaskState.DisabledByUser => "Startup was turned off in Windows. Re-enable Lan Mouse in Settings > Apps > Startup.",
+            StartupTaskState.DisabledByPolicy => "Startup is disabled by a Windows policy on this PC.",
+            _ => "Windows did not report the sign-in startup setting."
+        };
+        _updatingStartupToggle = false;
+    }
+
+    private void OnSystemColorsChanged(UISettings sender, object args)
+    {
+        if (_appearancePreference != AppearancePreference.System) return;
+        var isDark = IsColorLight(sender.GetColorValue(UIColorType.Foreground));
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_appearancePreference == AppearancePreference.System)
+                ApplyTheme(isDark);
+        });
+    }
+
+    private void LoadAppearancePreference()
+    {
+        try
+        {
+            var settings = ApplicationData.Current.LocalSettings.Values;
+            var storedPreference = settings.TryGetValue(AppearanceSettingKey, out var value) ? value as string : null;
+            if (Enum.TryParse(storedPreference, true, out AppearancePreference preference))
+                _appearancePreference = preference;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Could not read the saved appearance preference: {ex}");
+        }
+
+        _updatingAppearanceControls = true;
+        SystemThemeRadio.IsChecked = _appearancePreference == AppearancePreference.System;
+        DarkThemeRadio.IsChecked = _appearancePreference == AppearancePreference.Dark;
+        LightThemeRadio.IsChecked = _appearancePreference == AppearancePreference.Light;
+        _updatingAppearanceControls = false;
+        UpdateAppearanceStatus();
+    }
+
+    private void AppearanceRadioButton_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_updatingAppearanceControls || sender is not RadioButton { Tag: string tag } ||
+            !Enum.TryParse(tag, true, out AppearancePreference preference))
+            return;
+
+        _appearancePreference = preference;
+        try
+        {
+            ApplicationData.Current.LocalSettings.Values[AppearanceSettingKey] = preference.ToString();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Could not save the appearance preference: {ex}");
+        }
+
+        UpdateAppearanceStatus();
+        ApplyAppearancePreference();
+    }
+
+    private void UpdateAppearanceStatus()
+    {
+        AppearanceStatusText.Text = _appearancePreference switch
+        {
+            AppearancePreference.System => "System follows the Windows appearance setting.",
+            AppearancePreference.Dark => "Dark appearance is always on.",
+            AppearancePreference.Light => "Light appearance is always on.",
+            _ => "System follows the Windows appearance setting."
+        };
+    }
+
+    private void ApplyAppearancePreference()
+    {
+        var isDark = _appearancePreference switch
+        {
+            AppearancePreference.Dark => true,
+            AppearancePreference.Light => false,
+            _ => IsColorLight(_uiSettings.GetColorValue(UIColorType.Foreground))
+        };
+        ApplyTheme(isDark);
+    }
+
+    private void ApplyTheme(bool isDark)
+    {
+        RootGrid.RequestedTheme = isDark ? ElementTheme.Dark : ElementTheme.Light;
+        try
+        {
+            _notificationAreaIcon?.SetTheme(isDark);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Could not update the notification area icon theme: {ex}");
+        }
+        UpdateTitleBarTheme();
+    }
+
+    private void UpdateTitleBarTheme()
+    {
+        if (_titleBar is null) return;
+
+        var isDark = RootGrid.ActualTheme == ElementTheme.Dark;
+        _titleBar.PreferredTheme = isDark ? TitleBarTheme.Dark : TitleBarTheme.Light;
+        var foreground = isDark ? Colors.White : Colors.Black;
+        _titleBar.ForegroundColor = foreground;
+        _titleBar.InactiveForegroundColor = foreground;
+        _titleBar.ButtonForegroundColor = foreground;
+        _titleBar.ButtonInactiveForegroundColor = foreground;
+        _titleBar.BackgroundColor = Colors.Transparent;
+        _titleBar.InactiveBackgroundColor = Colors.Transparent;
+        _titleBar.ButtonBackgroundColor = Colors.Transparent;
+        _titleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+    }
+
+    private void UpdateTitleBarLayout()
+    {
+        if (_titleBar is null) return;
+        TitleBarSurface.Padding = new Thickness(_titleBar.LeftInset, 0, _titleBar.RightInset, 0);
+    }
+
+    private void ShowFromTray()
+    {
+        AppWindow.Show();
+        Activate();
+    }
+
+    private void HideToTray() => AppWindow.Hide();
+
+    private void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
+    {
+        if (_isExiting) return;
+        args.Cancel = true;
+        HideToTray();
+    }
+
+    private void ExitApplication()
+    {
+        _isExiting = true;
+        Close();
+    }
+
+    private void AddDeviceMenu_Click(object sender, RoutedEventArgs e) => AddDevice_Click(sender, e);
+
+    private void ExitMenu_Click(object sender, RoutedEventArgs e) => ExitApplication();
+
+    private void SettingsMenu_Click(object sender, RoutedEventArgs e) => SettingsPanel.StartBringIntoView();
+
+    private void HideToTrayMenu_Click(object sender, RoutedEventArgs e) => HideToTray();
+
+    private async void OpenProjectMenu_Click(object sender, RoutedEventArgs e)
+    {
+        await Launcher.LaunchUriAsync(new Uri("https://github.com/sdnisansala/lan-mouse-improved"));
+    }
+
+    private async void AboutMenu_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = "Lan Mouse",
+            Content = "Share a mouse and keyboard across computers on your local network.",
+            CloseButtonText = "Close",
+            XamlRoot = RootGrid.XamlRoot
+        };
+        await dialog.ShowAsync();
+    }
+
+    private static bool IsColorLight(Windows.UI.Color color) =>
+        (5 * color.G + 2 * color.R + color.B) > (8 * 128);
 
     private async Task ConnectAsync(CancellationToken cancellationToken)
     {
@@ -215,7 +507,11 @@ public sealed partial class MainWindow : Window
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             var labels = new StackPanel { Spacing = 4 };
             labels.Children.Add(new TextBlock { Text = device.Name, Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
-            labels.Children.Add(new TextBlock { Text = $"{Capitalize(device.Position)} · {(device.Alive ? "Connected" : "Waiting for connection")}", Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"] });
+            labels.Children.Add(new TextBlock
+            {
+                Text = $"{Capitalize(device.Position)} · {(device.Alive ? "Connected" : "Waiting for connection")}",
+                Style = (Style)Application.Current.Resources["SecondaryTextBlockStyle"]
+            });
             row.Children.Add(labels);
             var toggle = new ToggleSwitch { IsOn = device.Active, OnContent = "Enabled", OffContent = "Disabled", VerticalAlignment = VerticalAlignment.Center };
             toggle.Toggled += (_, _) => _ = SendAsync(new Dictionary<string, object?> { ["Activate"] = new object?[] { device.Id, toggle.IsOn } });
