@@ -90,7 +90,7 @@ Lan Mouse can be installed from the [official repositories](https://archlinux.or
 pacman -S lan-mouse
 ```
 
-The improved fork is available for x86_64 through a [GitHub-hosted pacman repository](arch/README.md). It conflicts with the official package because both install the same `lan-mouse` executable and desktop entry.
+The improved fork is available for x86_64 through a [GitHub-hosted pacman repository](arch/README.md). It conflicts with the official package because both install the same `lan-mouse` executable and desktop entry. The package starts at graphical login and hides to the system tray; GNOME users need an AppIndicator/KStatusNotifierItem extension for tray support.
 
 The prerelease version (following `main`) is available on the AUR:
 

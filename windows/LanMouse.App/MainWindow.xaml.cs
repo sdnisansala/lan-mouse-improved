@@ -48,10 +48,19 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         LoadAppearancePreference();
+        var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "LanMouseTray.ico");
+        try
+        {
+            // Use the tray artwork for the window and taskbar icon too.
+            AppWindow.SetIcon(iconPath);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Could not set the Lan Mouse window icon: {ex}");
+        }
         try
         {
             var windowHandle = WinRT.Interop.WindowNative.GetWindowHandle(this);
-            var iconPath = Path.Combine(AppContext.BaseDirectory, "Assets", "LanMouseTray.ico");
             _notificationAreaIcon = new NotificationAreaIcon(
                 windowHandle,
                 iconPath,

@@ -39,6 +39,8 @@ package() {
 
   install -Dm0755 target/release/lan-mouse "$pkgdir/usr/bin/lan-mouse"
   install -Dm0644 de.feschber.LanMouse.desktop "$pkgdir/usr/share/applications/de.feschber.LanMouse.desktop"
+  install -Dm0644 de.feschber.LanMouse.autostart.desktop \
+    "$pkgdir/usr/share/xdg/autostart/de.feschber.LanMouse.desktop"
   install -Dm0644 lan-mouse-gtk/resources/de.feschber.LanMouse.svg \
     "$pkgdir/usr/share/icons/hicolor/scalable/apps/de.feschber.LanMouse.svg"
   install -Dm0644 service/lan-mouse.service "$pkgdir/usr/lib/systemd/user/lan-mouse.service"

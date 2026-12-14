@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Lan Mouse
+Comment=Run Lan Mouse in the background at login
+Exec=env LAN_MOUSE_HIDDEN=1 lan-mouse
+TryExec=lan-mouse
+Icon=de.feschber.LanMouse
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

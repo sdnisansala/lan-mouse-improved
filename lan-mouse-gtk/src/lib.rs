@@ -8,6 +8,8 @@ mod key_row;
 mod macos_privacy;
 #[cfg(target_os = "macos")]
 mod macos_status_item;
+#[cfg(target_os = "linux")]
+mod linux_status_item;
 mod window;
 
 use std::{env, process, str, sync::OnceLock};
@@ -299,6 +301,10 @@ fn build_ui(app: &Application) {
             }
         });
     }
+    #[cfg(target_os = "linux")]
+    let tray_events = linux_status_item::setup(app, &window);
+    #[cfg(target_os = "linux")]
+    let tray_available = tray_events.is_some();
 
     glib::spawn_future_local(clone!(
         #[weak]
@@ -348,8 +354,33 @@ fn build_ui(app: &Application) {
         }
     ));
 
-    #[cfg(not(target_os = "macos"))]
-    window.present();
+    #[cfg(target_os = "linux")]
+    if let Some(tray_events) = tray_events {
+        glib::spawn_future_local(clone!(
+            #[weak]
+            app,
+            #[weak]
+            window,
+            async move {
+                while let Ok(event) = tray_events.recv().await {
+                    match event {
+                        linux_status_item::TrayEvent::Show => window.present(),
+                        linux_status_item::TrayEvent::Quit => app.quit(),
+                    }
+                }
+            }
+        ));
+    }
+
+    #[cfg(target_os = "linux")]
+    if env::var_os("LAN_MOUSE_HIDDEN").is_none() || !tray_available {
+        window.present();
+    }
+
+    #[cfg(all(not(target_os = "macos"), not(target_os = "linux")))]
+    {
+        window.present();
+    }
 
     // On macOS, default to presenting the main window on every launch
     // so the user gets a visible confirmation that the app is running
