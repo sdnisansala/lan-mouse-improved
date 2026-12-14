@@ -68,6 +68,8 @@ enum CaptureRequest {
     Reenable,
     /// set release bind
     SetReleaseBind(Vec<scancode::Linux>),
+    /// synchronize plain-text clipboard with enabled peers
+    ClipboardChanged(String),
 }
 
 impl Capture {
@@ -144,6 +146,12 @@ impl Capture {
     pub(crate) fn set_release_bind(&mut self, bind: Vec<scancode::Linux>) {
         let _ = self.request_tx.send(CaptureRequest::SetReleaseBind(bind));
     }
+
+    pub(crate) fn send_clipboard(&self, text: String) {
+        self.request_tx
+            .send(CaptureRequest::ClipboardChanged(text))
+            .expect("channel closed");
+    }
 }
 
 /// debounce a statement `$st`, i.e. the statement is executed only if the
@@ -176,6 +184,10 @@ struct CaptureTask {
 }
 
 impl CaptureTask {
+    async fn send_clipboard(&self, text: String) {
+        self.conn.broadcast_clipboard(&text).await;
+    }
+
     fn add_capture(&mut self, handle: CaptureHandle, pos: Position, capture_type: CaptureType) {
         self.captures.push((handle, pos, capture_type));
     }
@@ -221,6 +233,7 @@ impl CaptureTask {
                         CaptureRequest::SetReleaseBind(bind) => {
                             self.release_bind.borrow_mut().clone_from(&bind);
                         }
+                        CaptureRequest::ClipboardChanged(text) => self.send_clipboard(text).await,
                     },
                     _ = self.cancellation_token.cancelled() => return,
                 }
@@ -324,6 +337,7 @@ impl CaptureTask {
                     CaptureRequest::SetReleaseBind(bind) => {
                         self.release_bind.borrow_mut().clone_from(&bind);
                     }
+                    CaptureRequest::ClipboardChanged(text) => self.send_clipboard(text).await,
                 },
                 _ = self.cancellation_token.cancelled() => break,
             }

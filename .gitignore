@@ -12,3 +12,8 @@ extfile.conf
 # flatpak files
 .flatpak-builder
 repo
+
+# Windows build and package output
+windows/LanMouse.App/bin/
+windows/LanMouse.App/obj/
+windows/LanMouse.App/AppPackages/

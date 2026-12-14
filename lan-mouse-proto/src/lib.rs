@@ -7,10 +7,12 @@ use std::{
 };
 use thiserror::Error;
 
-/// defines the maximum size an encoded event can take up
-/// this is currently the pointer motion event
-/// type: u8, time: u32, dx: f64, dy: f64
-pub const MAX_EVENT_SIZE: usize = size_of::<u8>() + size_of::<u32>() + 2 * size_of::<f64>();
+/// Maximum plaintext event size sent as one DTLS datagram.
+pub const MAX_EVENT_SIZE: usize = 1200;
+pub const CLIPBOARD_CHUNK_SIZE: usize = 1100;
+pub const MAX_CLIPBOARD_SIZE: usize = 64 * 1024;
+pub const MAX_CLIPBOARD_CHUNKS: usize = MAX_CLIPBOARD_SIZE.div_ceil(CLIPBOARD_CHUNK_SIZE);
+pub const CAPABILITY_CLIPBOARD_TEXT: u32 = 1 << 0;
 
 /// error type for protocol violations
 #[derive(Debug, Error)]
@@ -21,6 +23,9 @@ pub enum ProtocolError {
     /// position type does not exist
     #[error("invalid event id: `{0}`")]
     InvalidPosition(#[from] TryFromPrimitiveError<Position>),
+    /// clipboard chunk is larger than the event format allows
+    #[error("invalid clipboard chunk")]
+    InvalidClipboardChunk,
 }
 
 /// Position of a client
@@ -46,7 +51,7 @@ impl Display for Position {
 }
 
 /// main lan-mouse protocol event type
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub enum ProtoEvent {
     /// notify a client that the cursor entered its region at the given position
     /// [`ProtoEvent::Ack`] with the same serial is used for synchronization between devices
@@ -62,7 +67,10 @@ pub enum ProtoEvent {
     /// A client has to respond with [`ProtoEvent::Pong`].
     Ping,
     /// Response to [`ProtoEvent::Ping`], true if emulation is enabled / available
-    Pong(bool),
+    Pong {
+        alive: bool,
+        capabilities: u32,
+    },
     /// Build identification for the sending peer. Sent by the
     /// connect side once after the connection authenticates, and
     /// echoed back by the listen side in reply, so each end can
@@ -72,6 +80,13 @@ pub enum ProtoEvent {
     /// recognize the event type silently skip it per the
     /// forward-compat handling in the receive loop.
     Hello { commit: [u8; 8] },
+    /// A chunk of UTF-8 clipboard text. Chunks are reassembled by transfer id.
+    ClipboardChunk {
+        transfer_id: u32,
+        index: u16,
+        count: u16,
+        data: Vec<u8>,
+    },
 }
 
 impl Display for ProtoEvent {
@@ -82,7 +97,7 @@ impl Display for ProtoEvent {
             ProtoEvent::Ack(s) => write!(f, "Ack({s})"),
             ProtoEvent::Input(e) => write!(f, "{e}"),
             ProtoEvent::Ping => write!(f, "ping"),
-            ProtoEvent::Pong(alive) => {
+            ProtoEvent::Pong { alive, .. } => {
                 write!(
                     f,
                     "pong: {}",
@@ -92,6 +107,9 @@ impl Display for ProtoEvent {
             ProtoEvent::Hello { commit } => {
                 let s = std::str::from_utf8(commit).unwrap_or("????????");
                 write!(f, "Hello({s})")
+            }
+            ProtoEvent::ClipboardChunk { index, count, .. } => {
+                write!(f, "clipboard chunk {index}/{count}")
             }
         }
     }
@@ -112,6 +130,7 @@ pub enum EventType {
     Leave,
     Ack,
     Hello,
+    ClipboardChunk,
 }
 
 impl ProtoEvent {
@@ -130,11 +149,12 @@ impl ProtoEvent {
                 },
             },
             ProtoEvent::Ping => EventType::Ping,
-            ProtoEvent::Pong(_) => EventType::Pong,
+            ProtoEvent::Pong { .. } => EventType::Pong,
             ProtoEvent::Enter(_) => EventType::Enter,
             ProtoEvent::Leave(_) => EventType::Leave,
             ProtoEvent::Ack(_) => EventType::Ack,
             ProtoEvent::Hello { .. } => EventType::Hello,
+            ProtoEvent::ClipboardChunk { .. } => EventType::ClipboardChunk,
         }
     }
 }
@@ -185,7 +205,12 @@ impl TryFrom<[u8; MAX_EVENT_SIZE]> for ProtoEvent {
                 },
             ))),
             EventType::Ping => Ok(Self::Ping),
-            EventType::Pong => Ok(Self::Pong(decode_u8(&mut buf)? != 0)),
+            EventType::Pong => Ok(Self::Pong {
+                alive: decode_u8(&mut buf)? != 0,
+                // Legacy peers send only the `alive` byte; their zero-filled
+                // remainder decodes as no advertised capabilities.
+                capabilities: decode_u32(&mut buf)?,
+            }),
             EventType::Enter => Ok(Self::Enter(decode_u8(&mut buf)?.try_into()?)),
             EventType::Leave => Ok(Self::Leave(decode_u32(&mut buf)?)),
             EventType::Ack => Ok(Self::Ack(decode_u32(&mut buf)?)),
@@ -195,6 +220,22 @@ impl TryFrom<[u8; MAX_EVENT_SIZE]> for ProtoEvent {
                     *b = decode_u8(&mut buf)?;
                 }
                 Ok(Self::Hello { commit })
+            }
+            EventType::ClipboardChunk => {
+                let transfer_id = decode_u32(&mut buf)?;
+                let index = decode_u16(&mut buf)?;
+                let count = decode_u16(&mut buf)?;
+                let len = decode_u16(&mut buf)? as usize;
+                if len > CLIPBOARD_CHUNK_SIZE || len > buf.len() {
+                    return Err(ProtocolError::InvalidClipboardChunk);
+                }
+                let data = buf[..len].to_vec();
+                Ok(Self::ClipboardChunk {
+                    transfer_id,
+                    index,
+                    count,
+                    data,
+                })
             }
         }
     }
@@ -256,7 +297,13 @@ impl From<ProtoEvent> for ([u8; MAX_EVENT_SIZE], usize) {
                     },
                 },
                 ProtoEvent::Ping => {}
-                ProtoEvent::Pong(alive) => encode_u8(buf, len, alive as u8),
+                ProtoEvent::Pong {
+                    alive,
+                    capabilities,
+                } => {
+                    encode_u8(buf, len, alive as u8);
+                    encode_u32(buf, len, capabilities);
+                }
                 ProtoEvent::Enter(pos) => encode_u8(buf, len, pos as u8),
                 ProtoEvent::Leave(serial) => encode_u32(buf, len, serial),
                 ProtoEvent::Ack(serial) => encode_u32(buf, len, serial),
@@ -264,6 +311,19 @@ impl From<ProtoEvent> for ([u8; MAX_EVENT_SIZE], usize) {
                     for b in commit.iter() {
                         encode_u8(buf, len, *b);
                     }
+                }
+                ProtoEvent::ClipboardChunk {
+                    transfer_id,
+                    index,
+                    count,
+                    data,
+                } => {
+                    assert!(data.len() <= CLIPBOARD_CHUNK_SIZE);
+                    encode_u32(buf, len, transfer_id);
+                    encode_u16(buf, len, index);
+                    encode_u16(buf, len, count);
+                    encode_u16(buf, len, data.len() as u16);
+                    encode_bytes(buf, len, &data);
                 }
             }
         }
@@ -284,6 +344,7 @@ macro_rules! decode_impl {
 }
 
 decode_impl!(u8);
+decode_impl!(u16);
 decode_impl!(u32);
 decode_impl!(i32);
 decode_impl!(f64);
@@ -304,6 +365,15 @@ macro_rules! encode_impl {
 }
 
 encode_impl!(u8);
+encode_impl!(u16);
 encode_impl!(u32);
 encode_impl!(i32);
 encode_impl!(f64);
+
+fn encode_bytes(buf: &mut &mut [u8], amt: &mut usize, bytes: &[u8]) {
+    let target = std::mem::take(buf);
+    let (data, rest) = target.split_at_mut(bytes.len());
+    data.copy_from_slice(bytes);
+    *amt += bytes.len();
+    *buf = rest;
+}

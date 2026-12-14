@@ -6,7 +6,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use glib::{Object, clone};
 use gtk::{
-    NoSelection, gio,
+    NoSelection, gio, gdk,
     glib::{self, closure_local},
 };
 
@@ -438,6 +438,28 @@ impl Window {
 
     fn request_fingerprint_remove(&self, fp: String) {
         self.request(FrontendRequest::RemoveAuthorizedKey(fp));
+    }
+
+    pub(super) fn clipboard_changed(&self, text: String) {
+        let mut last_text = self.imp().last_clipboard_text.borrow_mut();
+        if last_text.as_deref() == Some(text.as_str()) {
+            return;
+        }
+        *last_text = Some(text.clone());
+        drop(last_text);
+        self.request(FrontendRequest::ClipboardChanged(text));
+    }
+
+    pub(super) fn receive_clipboard(&self, text: String) {
+        let mut last_text = self.imp().last_clipboard_text.borrow_mut();
+        if last_text.as_deref() == Some(text.as_str()) {
+            return;
+        }
+        *last_text = Some(text.clone());
+        drop(last_text);
+        if let Some(display) = gdk::Display::default() {
+            display.clipboard().set_text(&text);
+        }
     }
 
     fn request(&self, request: FrontendRequest) {

@@ -29,6 +29,21 @@ Focus lies on performance, ease of use and a maintainable implementation that ca
 Lan Mouse encrypts all network traffic using the DTLS implementation provided by [WebRTC.rs](https://github.com/webrtc-rs/webrtc).
 There are currently no mitigations in place for timing side-channel attacks.
 
+## Clipboard sharing
+
+Lan Mouse synchronizes plain text clipboard contents between enabled, authorized peers. Clipboard traffic uses the existing encrypted DTLS connection. Text is limited to 64 KiB per update; images and files are not synchronized. Both devices need a clipboard-enabled Lan Mouse build. Older versions continue to share mouse and keyboard input but do not exchange clipboard contents.
+
+## Flatpak
+
+The development manifest is `build-aux/de.feschber.LanMouse.yml`. On Linux, install Flatpak and Flatpak Builder, add Flathub, then build and install the app from the repository root:
+
+```sh
+flatpak-builder --user --install --install-deps-from=flathub build-aux/build build-aux/de.feschber.LanMouse.yml
+flatpak run de.feschber.LanMouse
+```
+
+GitHub Actions also builds an x86_64 `.flatpak` bundle on pushes to `main`; download it from the workflow run's artifacts. The bundle relies on the Flathub GNOME 48 runtime.
+
 ## OS Support
 
 Most current desktop environments and operating systems are fully supported, this includes
@@ -112,6 +127,8 @@ dnf install lan-mouse
 
 <details>
     <summary>Windows</summary>
+
+An experimental native WinUI 3 frontend is available to build from source; see [`windows/`](windows/README.md).
 
 Lan Mouse can be installed from the [winget community repositories](https://github.com/microsoft/winget-pkgs/tree/master/manifests/f/feschber/LanMouse):
 
@@ -270,6 +287,8 @@ nix develop
 
 <details>
     <summary>Windows</summary>
+
+The WinUI 3 Windows frontend and MSIX build path are documented in [`windows/`](windows/README.md). The GTK build instructions below remain for the existing frontend.
 
 - First install [Rust](https://www.rust-lang.org/tools/install).
 
@@ -436,10 +455,10 @@ Where `left` can be either `left`, `right`, `top` or `bottom`.
 - [x] MacOS Input Capture
 - [x] Windows Input Capture
 - [x] Encryption
+- [x] Clipboard support
 - [ ] X11 Input Capture
 - [ ] Latency measurement and visualization
 - [ ] Bandwidth usage measurement and visualization
-- [ ] Clipboard support
 
 
 ## Detailed OS Support

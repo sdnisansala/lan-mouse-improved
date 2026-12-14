@@ -246,6 +246,24 @@ fn build_ui(app: &Application) {
     });
 
     let window = Window::new(app, frontend_tx);
+    let clipboard = Display::default()
+        .expect("Could not connect to a display")
+        .clipboard();
+    let clipboard_weak = clipboard.downgrade();
+    let window_weak = window.downgrade();
+    clipboard.connect_changed(move |_| {
+        let (Some(window), Some(clipboard)) = (window_weak.upgrade(), clipboard_weak.upgrade())
+        else {
+            return;
+        };
+        glib::spawn_future_local(async move {
+            match clipboard.read_text_future().await {
+                Ok(Some(text)) => window.clipboard_changed(text.to_string()),
+                Ok(None) => {}
+                Err(error) => log::debug!("could not read clipboard text: {error}"),
+            }
+        });
+    });
     #[cfg(target_os = "macos")]
     {
         window.connect_close_request(|window| {
@@ -324,6 +342,7 @@ fn build_ui(app: &Application) {
                     FrontendEvent::IncomingDisconnected(addr) => {
                         window.show_toast(format!("{addr} disconnected").as_str());
                     }
+                    FrontendEvent::ClipboardChanged(text) => window.receive_clipboard(text),
                 }
             }
         }

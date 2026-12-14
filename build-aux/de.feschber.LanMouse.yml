@@ -20,6 +20,7 @@ build-options:
       "/usr/lib/sdk/llvm19/lib"
 
 finish-args:
+  - "--share=ipc"
   - "--socket=wayland"
   - "--socket=fallback-x11"
   - "--device=dri"

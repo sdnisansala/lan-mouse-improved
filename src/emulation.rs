@@ -1,9 +1,10 @@
 use crate::config::local_commit;
+use crate::clipboard::ClipboardAssembler;
 use crate::listen::{LanMouseListener, ListenEvent, ListenerCreationError};
 use futures::StreamExt;
 use input_emulation::{EmulationHandle, InputEmulation, InputEmulationError};
 use input_event::Event;
-use lan_mouse_proto::{Position, ProtoEvent};
+use lan_mouse_proto::{CAPABILITY_CLIPBOARD_TEXT, Position, ProtoEvent};
 use local_channel::mpsc::{Receiver, Sender, channel};
 use std::{
     cell::Cell,
@@ -64,6 +65,8 @@ pub(crate) enum EmulationEvent {
         addr: SocketAddr,
         commit: [u8; 8],
     },
+    /// completed clipboard text received from an incoming peer
+    ClipboardChanged(String),
 }
 
 enum EmulationRequest {
@@ -86,6 +89,7 @@ impl Emulation {
             emulation_proxy,
             request_rx,
             event_tx,
+            clipboard_assemblers: Default::default(),
         };
         let task = spawn_local(emulation_task.run());
         Self {
@@ -134,6 +138,7 @@ struct ListenTask {
     emulation_proxy: EmulationProxy,
     request_rx: Receiver<EmulationRequest>,
     event_tx: Sender<EmulationEvent>,
+    clipboard_assemblers: HashMap<SocketAddr, ClipboardAssembler>,
 }
 
 impl ListenTask {
@@ -161,7 +166,10 @@ impl ListenTask {
                                 self.listener.reply(addr, ProtoEvent::Ack(0)).await;
                             }
                             ProtoEvent::Input(event) => self.emulation_proxy.consume(event, addr),
-                            ProtoEvent::Ping => self.listener.reply(addr, ProtoEvent::Pong(self.emulation_proxy.emulation_active.get())).await,
+                            ProtoEvent::Ping => self.listener.reply(addr, ProtoEvent::Pong {
+                                alive: self.emulation_proxy.emulation_active.get(),
+                                capabilities: CAPABILITY_CLIPBOARD_TEXT,
+                            }).await,
                             // Peer's version handshake. Echo our own
                             // commit back so the peer's connect-side
                             // receive_loop populates its `peer_commit`,
@@ -176,6 +184,15 @@ impl ListenTask {
                             ProtoEvent::Hello { commit } => {
                                 self.listener.reply(addr, ProtoEvent::Hello { commit: local_commit() }).await;
                                 self.event_tx.send(EmulationEvent::PeerHello { addr, commit }).expect("channel closed");
+                            }
+                            ProtoEvent::ClipboardChunk { transfer_id, index, count, data } => {
+                                if let Some(text) = self.clipboard_assemblers
+                                    .entry(addr)
+                                    .or_default()
+                                    .push(transfer_id, index, count, data)
+                                {
+                                    self.event_tx.send(EmulationEvent::ClipboardChanged(text)).expect("channel closed");
+                                }
                             }
                             _ => {}
                         }
@@ -211,6 +228,7 @@ impl ListenTask {
                         if instant.elapsed() > Duration::from_secs(1) {
                             log::warn!("releasing keys: {addr} not responding!");
                             self.emulation_proxy.remove(addr);
+                            self.clipboard_assemblers.remove(&addr);
                             self.event_tx.send(EmulationEvent::Disconnected { addr }).expect("channel closed");
                             false
                         } else {

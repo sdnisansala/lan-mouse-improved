@@ -1,0 +1,69 @@
+<Window
+    x:Class="LanMouse.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    mc:Ignorable="d"
+    Title="Lan Mouse">
+    <Grid Background="{ThemeResource ApplicationPageBackgroundThemeBrush}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <Border Padding="28,22" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+            <Grid ColumnSpacing="16">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <StackPanel Spacing="4">
+                    <TextBlock Text="Lan Mouse" Style="{StaticResource TitleTextBlockStyle}" />
+                    <TextBlock x:Name="StatusText" Text="Starting the input service…" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                </StackPanel>
+                <Button Grid.Column="1" x:Name="AddButton" Content="Add device" Click="AddDevice_Click" IsEnabled="False" />
+            </Grid>
+        </Border>
+        <ScrollViewer Grid.Row="1" Padding="28" VerticalScrollBarVisibility="Auto">
+            <StackPanel MaxWidth="920" HorizontalAlignment="Left" Spacing="24">
+                <StackPanel Spacing="6">
+                    <TextBlock Text="Devices" Style="{StaticResource SubtitleTextBlockStyle}" />
+                    <TextBlock Text="Place each computer around this screen. Move the pointer past an edge to switch devices." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                </StackPanel>
+                <Border x:Name="EmptyState" Padding="22" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Text="No devices yet" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBlock Text="Add a computer by its network name, then choose which side of this screen it belongs on." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <StackPanel x:Name="DeviceList" Spacing="10" />
+                <Border Padding="18" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorSecondaryBrush}">
+                    <StackPanel Spacing="8">
+                        <TextBlock Text="This computer" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <TextBlock x:Name="FingerprintText" Text="Secure identity is loading…" TextWrapping="Wrap" IsTextSelectionEnabled="True" VerticalAlignment="Center" />
+                            <Button Content="Copy" Click="CopyFingerprint_Click" />
+                        </StackPanel>
+                        <TextBlock Text="Share this fingerprint with a device before accepting its connection." Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+                <Border x:Name="ConnectionPanel" Padding="18" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Visibility="Collapsed">
+                    <StackPanel Spacing="12">
+                        <TextBlock Text="Add a device" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                        <TextBox x:Name="HostNameBox" Header="Computer name or IP address" PlaceholderText="e.g. studio-pc or 192.168.1.24" />
+                        <ComboBox x:Name="PositionBox" Header="Screen edge" SelectedIndex="1" Width="220" HorizontalAlignment="Left">
+                            <ComboBoxItem Content="Left" Tag="left" />
+                            <ComboBoxItem Content="Right" Tag="right" />
+                            <ComboBoxItem Content="Top" Tag="top" />
+                            <ComboBoxItem Content="Bottom" Tag="bottom" />
+                        </ComboBox>
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <Button Content="Add device" Click="ConfirmAdd_Click" />
+                            <Button Content="Cancel" Click="CancelAdd_Click" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Grid>
+</Window>

@@ -226,6 +226,8 @@ pub enum FrontendEvent {
     IncomingDisconnected(SocketAddr),
     /// failed connection attempt (approval for fingerprint required)
     ConnectionAttempt { fingerprint: String },
+    /// clipboard text received from a peer
+    ClipboardChanged(String),
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Serialize, Deserialize)]
@@ -264,6 +266,8 @@ pub enum FrontendRequest {
     UpdateEnterHook(u64, Option<String>),
     /// change the leave hook command
     UpdateLeaveHook(u64, Option<String>),
+    /// local clipboard text changed
+    ClipboardChanged(String),
     /// save config file
     SaveConfiguration,
 }

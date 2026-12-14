@@ -13,6 +13,7 @@ use lan_mouse_ipc::{
     AsyncFrontendListener, ClientHandle, FrontendEvent, FrontendRequest, IpcError,
     IpcListenerCreationError, Position, Status,
 };
+use lan_mouse_proto::MAX_CLIPBOARD_SIZE;
 use log;
 use std::{
     collections::{HashMap, HashSet, VecDeque},
@@ -21,7 +22,11 @@ use std::{
     sync::{Arc, RwLock},
 };
 use thiserror::Error;
-use tokio::{process::Command, signal, sync::Notify};
+use tokio::{
+    process::Command,
+    signal,
+    sync::{mpsc, Notify},
+};
 
 #[derive(Debug, Error)]
 pub enum ServiceError {
@@ -50,6 +55,12 @@ pub struct Service {
     authorized_keys: Arc<RwLock<HashMap<String, String>>>,
     /// (outgoing) client information
     client_manager: ClientManager,
+    /// outgoing client handles whose availability changed
+    client_state_changed: mpsc::UnboundedReceiver<ClientHandle>,
+    /// clipboard updates received from authenticated LAN peers
+    clipboard_rx: mpsc::UnboundedReceiver<String>,
+    /// suppresses clipboard echoes and duplicate updates
+    last_clipboard: Option<String>,
     /// current port
     port: u16,
     /// the public key fingerprint for (D)TLS
@@ -94,7 +105,14 @@ impl Service {
         // listener + connection
         let listener =
             LanMouseListener::new(config.port(), cert.clone(), authorized_keys.clone()).await?;
-        let conn = LanMouseConnection::new(cert.clone(), client_manager.clone());
+        let (client_state_changed_tx, client_state_changed) = mpsc::unbounded_channel();
+        let (clipboard_tx, clipboard_rx) = mpsc::unbounded_channel();
+        let conn = LanMouseConnection::new(
+            cert.clone(),
+            client_manager.clone(),
+            client_state_changed_tx,
+            clipboard_tx,
+        );
 
         // input capture + emulation
         let capture_backend = config.capture_backend().map(|b| b.into());
@@ -115,6 +133,9 @@ impl Service {
             authorized_keys,
             public_key_fingerprint,
             client_manager,
+            client_state_changed,
+            clipboard_rx,
+            last_clipboard: None,
             frontend_event_pending: Default::default(),
             port,
             pending_frontend_events: Default::default(),
@@ -147,6 +168,14 @@ impl Service {
                 event = self.emulation.event() => self.handle_emulation_event(event),
                 event = self.capture.event() => self.handle_capture_event(event),
                 event = self.resolver.event() => self.handle_resolver_event(event),
+                handle = self.client_state_changed.recv() => {
+                    self.broadcast_client(handle.expect("connection state channel closed"));
+                }
+                text = self.clipboard_rx.recv() => {
+                    if let Some(text) = text {
+                        self.handle_clipboard_changed(text, true);
+                    }
+                }
                 _ = self.config.changed() => self.handle_config_change(),
                 r = signal::ctrl_c() => break r.expect("failed to wait for CTRL+C"),
             }
@@ -216,6 +245,9 @@ impl Service {
             }
             FrontendRequest::UpdateLeaveHook(handle, leave_hook) => {
                 self.update_leave_hook(handle, leave_hook)
+            }
+            FrontendRequest::ClipboardChanged(text) => {
+                self.handle_clipboard_changed(text, false);
             }
             FrontendRequest::SaveConfiguration => self.save_config(),
         }
@@ -331,6 +363,25 @@ impl Service {
                     self.broadcast_client(handle);
                 }
             }
+            EmulationEvent::ClipboardChanged(text) => {
+                self.handle_clipboard_changed(text, true);
+            }
+        }
+    }
+
+    fn handle_clipboard_changed(&mut self, text: String, apply_locally: bool) {
+        if text.len() > MAX_CLIPBOARD_SIZE {
+            log::warn!("ignoring clipboard text larger than {} bytes", MAX_CLIPBOARD_SIZE);
+            return;
+        }
+        if self.last_clipboard.as_deref() == Some(text.as_str()) {
+            return;
+        }
+
+        self.last_clipboard = Some(text.clone());
+        self.capture.send_clipboard(text.clone());
+        if apply_locally {
+            self.notify_frontend(FrontendEvent::ClipboardChanged(text));
         }
     }
 

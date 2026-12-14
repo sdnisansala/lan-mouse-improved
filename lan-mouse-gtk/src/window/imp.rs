@@ -52,6 +52,7 @@ pub struct Window {
     pub capture_active: Cell<bool>,
     pub emulation_active: Cell<bool>,
     pub authorization_window: RefCell<Option<AuthorizationWindow>>,
+    pub last_clipboard_text: RefCell<Option<String>>,
 }
 
 #[glib::object_subclass]
