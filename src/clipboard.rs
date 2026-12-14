@@ -1,6 +1,4 @@
-use lan_mouse_proto::{
-    CLIPBOARD_CHUNK_SIZE, MAX_CLIPBOARD_CHUNKS, MAX_CLIPBOARD_SIZE, ProtoEvent,
-};
+use lan_mouse_proto::{CLIPBOARD_CHUNK_SIZE, MAX_CLIPBOARD_CHUNKS, MAX_CLIPBOARD_SIZE, ProtoEvent};
 use std::{
     collections::HashMap,
     sync::atomic::{AtomicU32, Ordering},

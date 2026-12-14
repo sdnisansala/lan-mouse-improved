@@ -25,7 +25,7 @@ use thiserror::Error;
 use tokio::{
     process::Command,
     signal,
-    sync::{mpsc, Notify},
+    sync::{Notify, mpsc},
 };
 
 #[derive(Debug, Error)]
@@ -371,7 +371,10 @@ impl Service {
 
     fn handle_clipboard_changed(&mut self, text: String, apply_locally: bool) {
         if text.len() > MAX_CLIPBOARD_SIZE {
-            log::warn!("ignoring clipboard text larger than {} bytes", MAX_CLIPBOARD_SIZE);
+            log::warn!(
+                "ignoring clipboard text larger than {} bytes",
+                MAX_CLIPBOARD_SIZE
+            );
             return;
         }
         if self.last_clipboard.as_deref() == Some(text.as_str()) {

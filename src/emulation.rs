@@ -1,5 +1,5 @@
-use crate::config::local_commit;
 use crate::clipboard::ClipboardAssembler;
+use crate::config::local_commit;
 use crate::listen::{LanMouseListener, ListenEvent, ListenerCreationError};
 use futures::StreamExt;
 use input_emulation::{EmulationHandle, InputEmulation, InputEmulationError};

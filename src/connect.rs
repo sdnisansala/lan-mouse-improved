@@ -1,9 +1,7 @@
 use crate::client::ClientManager;
-use crate::clipboard::{clipboard_events, ClipboardAssembler};
+use crate::clipboard::{ClipboardAssembler, clipboard_events};
 use lan_mouse_ipc::{ClientHandle, DEFAULT_PORT};
-use lan_mouse_proto::{
-    CAPABILITY_CLIPBOARD_TEXT, MAX_CLIPBOARD_SIZE, MAX_EVENT_SIZE, ProtoEvent,
-};
+use lan_mouse_proto::{CAPABILITY_CLIPBOARD_TEXT, MAX_CLIPBOARD_SIZE, MAX_EVENT_SIZE, ProtoEvent};
 use local_channel::mpsc::{Receiver, Sender, channel};
 use std::{
     cell::RefCell,
@@ -17,7 +15,7 @@ use std::{
 use thiserror::Error;
 use tokio::{
     net::UdpSocket,
-    sync::{mpsc::UnboundedSender, Mutex},
+    sync::{Mutex, mpsc::UnboundedSender},
     task::{JoinSet, spawn_local},
 };
 use webrtc_dtls::{
@@ -108,6 +106,34 @@ pub(crate) struct LanMouseConnection {
     pending_clipboards: Rc<RefCell<HashMap<ClientHandle, String>>>,
 }
 
+struct ConnectParams {
+    client_manager: ClientManager,
+    cert: Certificate,
+    handle: ClientHandle,
+    conns: Rc<Mutex<HashMap<SocketAddr, Arc<dyn Conn + Send + Sync>>>>,
+    connecting: Rc<Mutex<HashSet<ClientHandle>>>,
+    tx: Sender<(ClientHandle, ProtoEvent)>,
+    ping_response: Rc<RefCell<HashSet<SocketAddr>>>,
+    state_changed_tx: UnboundedSender<ClientHandle>,
+    peer_capabilities: Rc<RefCell<HashMap<ClientHandle, u32>>>,
+    pending_clipboards: Rc<RefCell<HashMap<ClientHandle, String>>>,
+    clipboard_tx: UnboundedSender<String>,
+}
+
+struct ReceiveParams {
+    client_manager: ClientManager,
+    handle: ClientHandle,
+    addr: SocketAddr,
+    conn: Arc<dyn Conn + Send + Sync>,
+    conns: Rc<Mutex<HashMap<SocketAddr, Arc<dyn Conn + Send + Sync>>>>,
+    tx: Sender<(ClientHandle, ProtoEvent)>,
+    ping_response: Rc<RefCell<HashSet<SocketAddr>>>,
+    state_changed_tx: UnboundedSender<ClientHandle>,
+    peer_capabilities: Rc<RefCell<HashMap<ClientHandle, u32>>>,
+    pending_clipboards: Rc<RefCell<HashMap<ClientHandle, String>>>,
+    clipboard_tx: UnboundedSender<String>,
+}
+
 impl LanMouseConnection {
     pub(crate) fn new(
         cert: Certificate,
@@ -133,11 +159,30 @@ impl LanMouseConnection {
 
     pub(crate) async fn broadcast_clipboard(&self, text: &str) {
         if text.len() > MAX_CLIPBOARD_SIZE {
-            log::warn!("ignoring clipboard text larger than {} bytes", MAX_CLIPBOARD_SIZE);
+            log::warn!(
+                "ignoring clipboard text larger than {} bytes",
+                MAX_CLIPBOARD_SIZE
+            );
             return;
         }
         for handle in self.client_manager.active_clients() {
             self.send_clipboard_to_handle(handle, text.to_owned()).await;
+        }
+    }
+
+    fn connect_params(&self, handle: ClientHandle) -> ConnectParams {
+        ConnectParams {
+            client_manager: self.client_manager.clone(),
+            cert: self.cert.clone(),
+            handle,
+            conns: self.conns.clone(),
+            connecting: self.connecting.clone(),
+            tx: self.recv_tx.clone(),
+            ping_response: self.ping_response.clone(),
+            state_changed_tx: self.state_changed_tx.clone(),
+            peer_capabilities: self.peer_capabilities.clone(),
+            pending_clipboards: self.pending_clipboards.clone(),
+            clipboard_tx: self.clipboard_tx.clone(),
         }
     }
 
@@ -159,32 +204,16 @@ impl LanMouseConnection {
             if capabilities & CAPABILITY_CLIPBOARD_TEXT != 0 {
                 send_clipboard_text(conn, &text).await;
             } else {
-                self.pending_clipboards
-                    .borrow_mut()
-                    .insert(handle, text);
+                self.pending_clipboards.borrow_mut().insert(handle, text);
             }
             return;
         }
 
-        self.pending_clipboards
-            .borrow_mut()
-            .insert(handle, text);
+        self.pending_clipboards.borrow_mut().insert(handle, text);
         let mut connecting = self.connecting.lock().await;
         if !connecting.contains(&handle) {
             connecting.insert(handle);
-            spawn_local(connect_to_handle(
-                self.client_manager.clone(),
-                self.cert.clone(),
-                handle,
-                self.conns.clone(),
-                self.connecting.clone(),
-                self.recv_tx.clone(),
-                self.ping_response.clone(),
-                self.state_changed_tx.clone(),
-                self.peer_capabilities.clone(),
-                self.pending_clipboards.clone(),
-                self.clipboard_tx.clone(),
-            ));
+            spawn_local(connect_to_handle(self.connect_params(handle)));
         }
     }
 
@@ -235,37 +264,26 @@ impl LanMouseConnection {
         if !connecting.contains(&handle) {
             connecting.insert(handle);
             // connect in the background
-            spawn_local(connect_to_handle(
-                self.client_manager.clone(),
-                self.cert.clone(),
-                handle,
-                self.conns.clone(),
-                self.connecting.clone(),
-                self.recv_tx.clone(),
-                self.ping_response.clone(),
-                self.state_changed_tx.clone(),
-                self.peer_capabilities.clone(),
-                self.pending_clipboards.clone(),
-                self.clipboard_tx.clone(),
-            ));
+            spawn_local(connect_to_handle(self.connect_params(handle)));
         }
         Err(LanMouseConnectionError::NotConnected)
     }
 }
 
-async fn connect_to_handle(
-    client_manager: ClientManager,
-    cert: Certificate,
-    handle: ClientHandle,
-    conns: Rc<Mutex<HashMap<SocketAddr, Arc<dyn Conn + Send + Sync>>>>,
-    connecting: Rc<Mutex<HashSet<ClientHandle>>>,
-    tx: Sender<(ClientHandle, ProtoEvent)>,
-    ping_response: Rc<RefCell<HashSet<SocketAddr>>>,
-    state_changed_tx: UnboundedSender<ClientHandle>,
-    peer_capabilities: Rc<RefCell<HashMap<ClientHandle, u32>>>,
-    pending_clipboards: Rc<RefCell<HashMap<ClientHandle, String>>>,
-    clipboard_tx: UnboundedSender<String>,
-) -> Result<(), LanMouseConnectionError> {
+async fn connect_to_handle(params: ConnectParams) -> Result<(), LanMouseConnectionError> {
+    let ConnectParams {
+        client_manager,
+        cert,
+        handle,
+        conns,
+        connecting,
+        tx,
+        ping_response,
+        state_changed_tx,
+        peer_capabilities,
+        pending_clipboards,
+        clipboard_tx,
+    } = params;
     log::info!("client {handle} connecting ...");
     // sending did not work, figure out active conn.
     if let Some(addrs) = client_manager.get_ips(handle) {
@@ -292,19 +310,19 @@ async fn connect_to_handle(
         spawn_local(ping_pong(addr, conn.clone(), ping_response.clone()));
 
         // receiver
-        spawn_local(receive_loop(
+        spawn_local(receive_loop(ReceiveParams {
             client_manager,
             handle,
             addr,
             conn,
             conns,
             tx,
-            ping_response.clone(),
-            state_changed_tx.clone(),
+            ping_response,
+            state_changed_tx,
             peer_capabilities,
             pending_clipboards,
             clipboard_tx,
-        ));
+        }));
         return Ok(());
     }
     connecting.lock().await.remove(&handle);
@@ -339,19 +357,20 @@ async fn ping_pong(
     }
 }
 
-async fn receive_loop(
-    client_manager: ClientManager,
-    handle: ClientHandle,
-    addr: SocketAddr,
-    conn: Arc<dyn Conn + Send + Sync>,
-    conns: Rc<Mutex<HashMap<SocketAddr, Arc<dyn Conn + Send + Sync>>>>,
-    tx: Sender<(ClientHandle, ProtoEvent)>,
-    ping_response: Rc<RefCell<HashSet<SocketAddr>>>,
-    state_changed_tx: UnboundedSender<ClientHandle>,
-    peer_capabilities: Rc<RefCell<HashMap<ClientHandle, u32>>>,
-    pending_clipboards: Rc<RefCell<HashMap<ClientHandle, String>>>,
-    clipboard_tx: UnboundedSender<String>,
-) {
+async fn receive_loop(params: ReceiveParams) {
+    let ReceiveParams {
+        client_manager,
+        handle,
+        addr,
+        conn,
+        conns,
+        tx,
+        ping_response,
+        state_changed_tx,
+        peer_capabilities,
+        pending_clipboards,
+        clipboard_tx,
+    } = params;
     let mut buf = [0u8; MAX_EVENT_SIZE];
     let mut clipboard_assembler = ClipboardAssembler::default();
     loop {
@@ -375,9 +394,7 @@ async fn receive_loop(
                         if changed {
                             let _ = state_changed_tx.send(handle);
                         }
-                        peer_capabilities
-                            .borrow_mut()
-                            .insert(handle, capabilities);
+                        peer_capabilities.borrow_mut().insert(handle, capabilities);
                         if capabilities & CAPABILITY_CLIPBOARD_TEXT != 0 {
                             let pending = { pending_clipboards.borrow_mut().remove(&handle) };
                             if let Some(text) = pending {
@@ -397,7 +414,9 @@ async fn receive_loop(
                         count,
                         data,
                     } => {
-                        if let Some(text) = clipboard_assembler.push(transfer_id, index, count, data) {
+                        if let Some(text) =
+                            clipboard_assembler.push(transfer_id, index, count, data)
+                        {
                             if clipboard_tx.send(text).is_err() {
                                 log::debug!("clipboard receiver is no longer available");
                             }

@@ -6,7 +6,7 @@ use adw::prelude::*;
 use adw::subclass::prelude::*;
 use glib::{Object, clone};
 use gtk::{
-    NoSelection, gio, gdk,
+    NoSelection, gdk, gio,
     glib::{self, closure_local},
 };
 

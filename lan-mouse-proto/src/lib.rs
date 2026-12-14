@@ -67,10 +67,7 @@ pub enum ProtoEvent {
     /// A client has to respond with [`ProtoEvent::Pong`].
     Ping,
     /// Response to [`ProtoEvent::Ping`], true if emulation is enabled / available
-    Pong {
-        alive: bool,
-        capabilities: u32,
-    },
+    Pong { alive: bool, capabilities: u32 },
     /// Build identification for the sending peer. Sent by the
     /// connect side once after the connection authenticates, and
     /// echoed back by the listen side in reply, so each end can
