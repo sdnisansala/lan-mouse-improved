@@ -1,28 +1,28 @@
 #!/bin/bash
 set -eu
 
-homebrew_path=""
+dependency_prefix=""
 default_exec_path="target/debug/bundle/osx/Lan Mouse.app/Contents/MacOS/lan-mouse"
 exec_path="$default_exec_path"
 
 usage() {
     cat <<EOF
-$0: Copy all Homebrew libraries into the macOS app bundle.
-USAGE: $0 [-h] [-b homebrew_path] [exec_path]
+$0: Copy external libraries into the macOS app bundle.
+USAGE: $0 [-h] [-b dependency_prefix] [exec_path]
 
 OPTIONS:
   -h, --help    Show this help message and exit
-  -b            Path to Homebrew installation
+  -b            Prefix containing the libraries to bundle
                 (default: obtained from 'brew --prefix')
   exec_path     Path to the main executable in the app bundle
                 (default: $default_exec_path)
 
 When macOS apps are linked to dynamic libraries (.dylib files),
 the fully qualified path to the library is embedded in the binary.
-If the libraries come from Homebrew, that means that Homebrew must be present
-and the libraries must be installed in the same location on the user's machine.
+The libraries are copied into the app bundle so users do not need the build
+machine's package manager or libraries installed.
 
-This script copies all of the Homebrew libraries that an executable links to into the app bundle
+This script copies all external libraries that an executable links to into the app bundle
 and tells all the binaries in the bundle to look for them there.
 EOF
 }
@@ -45,12 +45,12 @@ set_exec_path() {
 while test $# -gt 0; do
     case "$1" in
         -h | --help ) usage; exit 0;;
-        -b | --homebrew )
+        -b | --prefix )
             if [ $# -lt 2 ]; then
                 echo "$0: $1 requires an argument" >&2
                 exit 1
             fi
-            homebrew_path="$2"; shift 2;;
+            dependency_prefix="$2"; shift 2;;
         -- )
             # Everything after this is positional, so an exec_path may start
             # with a dash.
@@ -68,12 +68,12 @@ case "$exec_path" in
     -* ) exec_path="./$exec_path";;
 esac
 
-if [ -z "$homebrew_path" ]; then
-    homebrew_path="$(brew --prefix)"
+if [ -z "$dependency_prefix" ]; then
+    dependency_prefix="$(brew --prefix)"
 fi
 # Normalise away a trailing slash so the prefix tests below can rely on the
 # separator being present exactly once.
-homebrew_path="${homebrew_path%/}"
+dependency_prefix="${dependency_prefix%/}"
 
 # Path to the .app bundle
 bundle_path=$(dirname "$(dirname "$(dirname "$exec_path")")")
@@ -95,9 +95,8 @@ unresolved=""
 bundled_from=""
 
 # Identify a file by device and inode, following symlinks, so that the same
-# library reached through different paths -- $homebrew_path/lib/libfoo.dylib and
-# $homebrew_path/opt/foo/lib/libfoo.dylib are both symlinks into the Cellar --
-# is recognised as one library rather than as a collision.
+# library reached through different paths is recognised as one library rather
+# than as a collision.
 file_id() {
   stat -L -f '%d:%i' "$1"
 }
@@ -161,9 +160,9 @@ resolve_ref() {
       ;;
   esac
 
-  # Fall back to the Homebrew library directory, which covers the common case
-  # of a formula that symlinks its dylibs there.
-  candidate="$homebrew_path/lib/$(basename "$ref")"
+  # Fall back to the prefix's library directory when the reference is a
+  # package-relative load path.
+  candidate="$dependency_prefix/lib/$(basename "$ref")"
   if [ -e "$candidate" ]; then
     echo "$candidate"
     return 0
@@ -172,13 +171,13 @@ resolve_ref() {
   return 1
 }
 
-# Remove LC_RPATH entries pointing into this machine's Homebrew tree.
+# Remove LC_RPATH entries pointing into the build machine's dependency prefix.
 #
 # dyld searches the loading binary's own RPATHs before those of the binaries
 # above it in the load chain, so a leftover Cellar path would win over the
 # bundled copy on a user's machine that happens to have the same formula
 # installed -- exactly what bundling is meant to prevent.
-strip_homebrew_rpaths() {
+strip_dependency_rpaths() {
   local bin="$1" rpath
 
   while IFS= read -r rpath; do
@@ -186,8 +185,8 @@ strip_homebrew_rpaths() {
       continue
     fi
     case "$rpath" in
-      "$homebrew_path"/* )
-        echo "Removing Homebrew RPATH $rpath from $bin"
+      "$dependency_prefix"/* )
+        echo "Removing dependency RPATH $rpath from $bin"
         install_name_tool -delete_rpath "$rpath" "$bin";;
     esac
   done <<< "$(binary_rpaths "$bin")"
@@ -262,8 +261,8 @@ bundle_lib() {
   fix_references "$dest" "$(dirname "$source_path")"
 
   # Only now that its references have been resolved is it safe to drop the
-  # build machine's Homebrew paths.
-  strip_homebrew_rpaths "$dest"
+  # build machine's dependency paths.
+  strip_dependency_rpaths "$dest"
 
   # Let the bundled libraries find each other directly, so they resolve even
   # when loaded outside the main executable's load chain (e.g. via dlopen).
@@ -277,7 +276,7 @@ bundle_lib() {
 # Copy and fix references for a binary (executable or dylib)
 #
 # This function will:
-# - Copy any referenced dylibs from the Homebrew prefix to the Frameworks directory
+# - Copy any referenced dylibs from the dependency prefix to the Frameworks directory
 # - Update the binary to reference the local copy instead
 # - Recursively process the copied dylibs
 #
@@ -295,10 +294,9 @@ fix_references() {
   local origin_dir="${2:-$(dirname "$bin")}"
   local libs relative_libs old_path ref base_name source_path
 
-  # Get all Homebrew libraries referenced by the binary (absolute paths)
-  # The trailing slash keeps a prefix of /opt/homebrew from also matching a
-  # path like /opt/homebrew-testing/lib/....
-  libs=$(otool -L "$bin" | awk -v homebrew="$homebrew_path/" 'index($1, homebrew) == 1 {print $1}')
+  # Get all libraries under the selected dependency prefix. The trailing slash
+  # prevents a prefix like /nix/store from matching /nix/store-testing.
+  libs=$(otool -L "$bin" | awk -v prefix="$dependency_prefix/" 'index($1, prefix) == 1 {print $1}')
 
   # References made through one of dyld's placeholders. These need resolving
   # against the referencing binary before they can be copied.
@@ -362,43 +360,50 @@ fix_references() {
 }
 
 fix_references "$exec_path"
-strip_homebrew_rpaths "$exec_path"
+strip_dependency_rpaths "$exec_path"
 
 # A dependency that could not be found is not a warning to scroll past: the
 # bundle would build successfully and then fail to launch on any machine
-# without Homebrew, which is the whole point of this script.
+# without the build machine's package manager, which is the point of bundling.
 if [ -n "$unresolved" ]; then
   echo >&2
   echo "$0: the following dependencies are missing from the bundle:" >&2
   printf '%s' "$unresolved" >&2
-  echo "The bundle would fail to launch on a machine without Homebrew." >&2
+  echo "The bundle would fail to launch on a machine without the external libraries." >&2
   exit 1
 fi
 
 copy_runtime_data() {
   mkdir -p "$share_path"
 
-  if [ -d "$homebrew_path/share/glib-2.0/schemas" ]; then
-    mkdir -p "$share_path/glib-2.0"
-    rm -rf "$share_path/glib-2.0/schemas"
-    cp -RL "$homebrew_path/share/glib-2.0/schemas" "$share_path/glib-2.0/schemas"
+  copy_share_data() {
+    local relative_path="$1" destination="$2" source
+    if [ -d "$dependency_prefix/$relative_path" ]; then
+      source="$dependency_prefix/$relative_path"
+      mkdir -p "$destination"
+      cp -RL "$source"/. "$destination"/
+    else
+      # Nix keeps each package's share directory under its own store path.
+      for source in "$dependency_prefix"/*/"$relative_path"; do
+        if [ -d "$source" ]; then
+          mkdir -p "$destination"
+          cp -RL "$source"/. "$destination"/
+        fi
+      done
+    fi
+  }
+
+  copy_share_data "share/glib-2.0/schemas" "$share_path/glib-2.0/schemas"
+  if [ -d "$share_path/glib-2.0/schemas" ]; then
     if command -v glib-compile-schemas >/dev/null 2>&1; then
       glib-compile-schemas "$share_path/glib-2.0/schemas"
-    elif [ -x "$homebrew_path/bin/glib-compile-schemas" ]; then
-      "$homebrew_path/bin/glib-compile-schemas" "$share_path/glib-2.0/schemas"
+    elif [ -x "$dependency_prefix/bin/glib-compile-schemas" ]; then
+      "$dependency_prefix/bin/glib-compile-schemas" "$share_path/glib-2.0/schemas"
     fi
   fi
 
-  if [ -d "$homebrew_path/share/gtk-4.0" ]; then
-    rm -rf "$share_path/gtk-4.0"
-    cp -RL "$homebrew_path/share/gtk-4.0" "$share_path/gtk-4.0"
-  fi
-
-  if [ -d "$homebrew_path/share/icons/Adwaita" ]; then
-    mkdir -p "$share_path/icons"
-    rm -rf "$share_path/icons/Adwaita"
-    cp -RL "$homebrew_path/share/icons/Adwaita" "$share_path/icons/Adwaita"
-  fi
+  copy_share_data "share/gtk-4.0" "$share_path/gtk-4.0"
+  copy_share_data "share/icons/Adwaita" "$share_path/icons/Adwaita"
 }
 
 copy_runtime_data

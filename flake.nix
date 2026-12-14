@@ -94,9 +94,11 @@
               [
                 rustToolchain
                 pkg-config
+                glib
                 gtk4
                 libadwaita
                 librsvg
+                imagemagick
               ]
               ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [
                 libX11

@@ -45,13 +45,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install libx11-dev libxtst-dev libadwaita-1-dev libgtk-4-dev
+      - uses: cachix/install-nix-action@v31
+        if: matrix.os == 'macos-15-intel'
       - name: Install macOS dependencies
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.os != 'macos-15-intel'
         run: brew install gtk4 libadwaita imagemagick
+      - name: Install macOS Intel dependencies
+        if: matrix.os == 'macos-15-intel'
+        run: nix develop .#devShells.x86_64-darwin.default --command true
       - name: Record macOS native lib versions for cache key
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && matrix.os != 'macos-15-intel'
         run: |
           echo "MACOS_LIB_VER=$(brew list --versions glib gtk4 libadwaita | tr '\n' '_')" >> "$GITHUB_ENV"
+      - name: Record Nix dependency version for macOS Intel cache key
+        if: matrix.os == 'macos-15-intel'
+        run: echo "MACOS_LIB_VER=$(shasum -a 256 flake.lock | cut -c1-12)" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@v2
         with:
           prefix-key: ${{ env.MACOS_LIB_VER }}
@@ -85,22 +93,34 @@ jobs:
           py -m pip install gvsbuild
           gvsbuild build --vs-ver=vs2026 --msys-dir=C:\msys64 gtk4 libadwaita librsvg
       - name: cargo build
-        if: matrix.job == 'build'
+        if: matrix.job == 'build' && matrix.os != 'macos-15-intel'
         run: cargo build
+      - name: cargo build (macOS Intel)
+        if: matrix.job == 'build' && matrix.os == 'macos-15-intel'
+        run: nix develop .#devShells.x86_64-darwin.default --command cargo build
 
       - name: cargo check
-        if: matrix.job == 'check'
+        if: matrix.job == 'check' && matrix.os != 'macos-15-intel'
         run: cargo check --workspace --all-targets --all-features
+      - name: cargo check (macOS Intel)
+        if: matrix.job == 'check' && matrix.os == 'macos-15-intel'
+        run: nix develop .#devShells.x86_64-darwin.default --command cargo check --workspace --all-targets --all-features
 
       - name: cargo test
-        if: matrix.job == 'test'
+        if: matrix.job == 'test' && matrix.os != 'macos-15-intel'
         run: cargo test --workspace --all-features
+      - name: cargo test (macOS Intel)
+        if: matrix.job == 'test' && matrix.os == 'macos-15-intel'
+        run: nix develop .#devShells.x86_64-darwin.default --command cargo test --workspace --all-features
 
       - name: cargo clippy
-        if: matrix.job == 'clippy'
+        if: matrix.job == 'clippy' && matrix.os != 'macos-15-intel'
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: cargo clippy (macOS Intel)
+        if: matrix.job == 'clippy' && matrix.os == 'macos-15-intel'
+        run: nix develop .#devShells.x86_64-darwin.default --command cargo clippy --workspace --all-targets --all-features -- -D warnings
 
       - uses: clechasseur/rs-clippy-check@v4
-        if: matrix.job == 'clippy'
+        if: matrix.job == 'clippy' && matrix.os != 'macos-15-intel'
         with:
           args: --workspace --all-targets --all-features

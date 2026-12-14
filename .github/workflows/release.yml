@@ -127,21 +127,19 @@ jobs:
     runs-on: macos-15-intel
     steps:
     - uses: actions/checkout@v6
+    - uses: cachix/install-nix-action@v31
     - name: install dependencies
-      run: |
-        brew install gtk4 libadwaita imagemagick librsvg
+      run: nix develop .#devShells.x86_64-darwin.default --command true
     - name: Release Build
       run: |
-        cargo build --release
-        cp target/release/lan-mouse lan-mouse-macos-intel
+        nix develop .#devShells.x86_64-darwin.default --command bash -c 'cargo build --release && cp target/release/lan-mouse lan-mouse-macos-intel'
     - name: Make icns
-      run: scripts/makeicns.sh
+      run: nix develop .#devShells.x86_64-darwin.default --command bash -c 'scripts/makeicns.sh'
     - name: Install cargo bundle
-      run: cargo install cargo-bundle
+      run: nix develop .#devShells.x86_64-darwin.default --command cargo install cargo-bundle
     - name: Bundle
       run: |
-        cargo bundle --release
-        scripts/copy-macos-dylib.sh "target/release/bundle/osx/Lan Mouse.app/Contents/MacOS/lan-mouse"
+        nix develop .#devShells.x86_64-darwin.default --command bash -c 'cargo bundle --release && scripts/copy-macos-dylib.sh -b /nix/store "target/release/bundle/osx/Lan Mouse.app/Contents/MacOS/lan-mouse"'
     - name: Zip bundle
       run: |
         cd target/release/bundle/osx
