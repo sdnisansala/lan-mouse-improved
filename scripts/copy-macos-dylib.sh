@@ -98,7 +98,13 @@ bundled_from=""
 # library reached through different paths is recognised as one library rather
 # than as a collision.
 file_id() {
-  stat -L -f '%d:%i' "$1"
+  # macOS provides BSD stat at /usr/bin/stat, but Nix can put GNU coreutils
+  # earlier on PATH where `-f` means filesystem status instead of format.
+  if [ "$(uname -s)" = "Darwin" ]; then
+    /usr/bin/stat -L -f '%d:%i' "$1"
+  else
+    stat -L -c '%d:%i' "$1"
+  fi
 }
 
 # Print the LC_RPATH entries of a binary, one per line, deduplicated: a

@@ -1,10 +1,14 @@
-# Lan Mouse
+# Lan Mouse Improved
 
-[![CI](https://github.com/feschber/lan-mouse/actions/workflows/rust.yml/badge.svg)](https://github.com/feschber/lan-mouse/actions/workflows/rust.yml) [![Cachix](https://github.com/feschber/lan-mouse/actions/workflows/cachix.yml/badge.svg)](https://github.com/feschber/lan-mouse/actions/workflows/cachix.yml) [![Release](https://github.com/feschber/lan-mouse/actions/workflows/release.yml/badge.svg)](https://github.com/feschber/lan-mouse/actions/workflows/release.yml)
+[![Rust](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/rust.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/rust.yml) [![Nix](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/cachix.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/cachix.yml) [![Flatpak](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/flatpak.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/flatpak.yml) [![Release](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/release.yml/badge.svg)](https://github.com/sdnisansala/lan-mouse-improved/actions/workflows/release.yml)
 
-[![crates.io](https://img.shields.io/crates/v/lan-mouse.svg)](https://crates.io/crates/lan-mouse)  [![license](https://img.shields.io/crates/l/lan-mouse.svg)](https://github.com/feschber/lan-mouse/blob/main/Cargo.toml)
+[![License: GPL-3.0-or-later](https://img.shields.io/github/license/sdnisansala/lan-mouse-improved)](LICENSE)
 
-Lan Mouse is a *cross-platform* mouse and keyboard sharing software similar to universal-control on Apple devices.
+Lan Mouse Improved is a community-maintained fork of [Lan Mouse](https://github.com/feschber/lan-mouse), an open-source software KVM for sharing a keyboard and mouse across computers on a local network. This fork adds an experimental native Windows app alongside the GTK interface, plus plain-text clipboard sharing between enabled, authorized peers.
+
+The project is licensed under GPL-3.0-or-later. See [Windows build and install instructions](windows/README.md) for the WinUI 3 app. Cross-platform pre-release builds are published on the [Releases page](https://github.com/sdnisansala/lan-mouse-improved/releases).
+
+Lan Mouse is *cross-platform* mouse and keyboard sharing software similar to Universal Control on Apple devices.
 It allows for using multiple PCs via a single set of mouse and keyboard.
 This is also known as a Software KVM switch.
 
@@ -15,7 +19,7 @@ Focus lies on performance, ease of use and a maintainable implementation that ca
 
 ***blazingly fast™*** because it's written in rust.
 
-- _Now with a gtk frontend_
+- _Now with GTK and an experimental native Windows frontend_
 
 <picture>
     <source media="(prefers-color-scheme: dark)" srcset="/screenshots/dark.png?raw=true">
@@ -128,9 +132,9 @@ dnf install lan-mouse
 <details>
     <summary>Windows</summary>
 
-An experimental native WinUI 3 frontend is available to build from source; see [`windows/`](windows/README.md).
+The experimental native WinUI 3 frontend can be built and installed from source; see the [Windows build and install guide](windows/README.md). Its MSIX test build uses a local test certificate and is not yet distributed through the Microsoft Store.
 
-Lan Mouse can be installed from the [winget community repositories](https://github.com/microsoft/winget-pkgs/tree/master/manifests/f/feschber/LanMouse):
+The [WinGet community package](https://github.com/microsoft/winget-pkgs/tree/master/manifests/f/feschber/LanMouse) installs the upstream Lan Mouse app, not this fork's native WinUI frontend:
 
 ```sh
 winget install lan-mouse
@@ -143,7 +147,7 @@ winget install lan-mouse
 
 First make sure to [install the necessary dependencies](#installing-dependencies-for-development--compiling-from-source).
 
-Precompiled release binaries for Windows, MacOS and Linux are available in the [releases section](https://github.com/feschber/lan-mouse/releases).
+Precompiled release binaries for Windows, MacOS and Linux are available on this fork's [Releases page](https://github.com/sdnisansala/lan-mouse-improved/releases).
 For Windows, the depenedencies are included in the .zip file, for other operating systems see [Installing Dependencies](#installing-dependencies-for-development--compiling-from-source).
 
 Alternatively, the `lan-mouse` binary can be compiled from source (see below).
