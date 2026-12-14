@@ -136,7 +136,7 @@ jobs:
     - name: Make icns
       run: nix develop .#devShells.x86_64-darwin.default --command bash -c 'scripts/makeicns.sh'
     - name: Install cargo bundle
-      run: nix develop .#devShells.x86_64-darwin.default --command cargo install cargo-bundle
+      run: nix develop .#devShells.x86_64-darwin.default --command cargo install cargo-bundle --version 0.11.0 --locked
     - name: Bundle
       run: |
         nix develop .#devShells.x86_64-darwin.default --command bash -c 'cargo bundle --release && scripts/copy-macos-dylib.sh -b /nix/store "target/release/bundle/osx/Lan Mouse.app/Contents/MacOS/lan-mouse"'
@@ -164,7 +164,7 @@ jobs:
     - name: Make icns
       run: scripts/makeicns.sh
     - name: Install cargo bundle
-      run: cargo install cargo-bundle
+      run: cargo install cargo-bundle --version 0.11.0 --locked
     - name: Bundle
       run: |
         cargo bundle --release
