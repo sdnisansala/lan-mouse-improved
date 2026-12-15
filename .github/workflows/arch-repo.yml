@@ -1,0 +1,63 @@
+name: Arch Linux repository
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: arch-linux-repository
+  cancel-in-progress: false
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Install Arch build dependencies
+        run: |
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Su --noconfirm
+          pacman -S --needed --noconfirm cargo desktop-file-utils gcc-libs git glib2 gtk4 hicolor-icon-theme libadwaita libx11 libxtst pkgconf rust
+
+      - name: Build package
+        working-directory: arch
+        run: |
+          useradd --create-home builder
+          mkdir -p "$GITHUB_WORKSPACE/arch/pkgdest"
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          runuser --user builder -- env PKGDEST="$GITHUB_WORKSPACE/arch/pkgdest" makepkg --noconfirm --cleanbuild --force
+
+      - name: Publish binary repository
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -eu
+          package=$(find "$GITHUB_WORKSPACE/arch/pkgdest" -maxdepth 1 -type f -name '*.pkg.tar.zst' -print -quit)
+          test -n "$package"
+
+          repository="$RUNNER_TEMP/pacman-repository"
+          package_dir="$repository/lan-mouse-improved/os/x86_64"
+          mkdir -p "$package_dir"
+          cp "$package" "$package_dir/"
+          cp "$GITHUB_WORKSPACE/arch/README.md" "$repository/README.md"
+
+          repo-add "$package_dir/lan-mouse-improved.db.tar.gz" "$package_dir"/*.pkg.tar.zst
+          cp --remove-destination "$package_dir/lan-mouse-improved.db.tar.gz" "$package_dir/lan-mouse-improved.db"
+
+          cd "$repository"
+          git init --initial-branch=arch-repo
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add README.md lan-mouse-improved
+          git commit -m "Publish Lan Mouse Improved pacman repository"
+          auth_header=$(printf 'x-access-token:%s' "$GITHUB_TOKEN" | base64 -w0)
+          git -c "http.extraheader=AUTHORIZATION: basic $auth_header" push --force "https://github.com/$GITHUB_REPOSITORY.git" HEAD:arch-repo

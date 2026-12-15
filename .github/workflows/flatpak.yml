@@ -1,0 +1,31 @@
+name: Flatpak
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/flatpak.yml'
+      - 'build-aux/de.feschber.LanMouse.yml'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'build.rs'
+      - 'de.feschber.LanMouse.desktop'
+      - 'src/**'
+      - 'lan-mouse-*/**'
+      - 'input-*/**'
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: Build x86_64 Flatpak
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-48
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          manifest-path: build-aux/de.feschber.LanMouse.yml
+          bundle: lan-mouse.flatpak
+          artifact-name: lan-mouse-x86_64.flatpak
