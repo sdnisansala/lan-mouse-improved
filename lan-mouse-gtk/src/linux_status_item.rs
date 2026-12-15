@@ -44,14 +44,14 @@ impl Tray for LanMouseTray {
         vec![
             StandardItem {
                 label: "Show Lan Mouse".into(),
-                activate: Box::new(|tray| tray.send(TrayEvent::Show)),
+                activate: Box::new(|tray: &mut LanMouseTray| tray.send(TrayEvent::Show)),
                 ..Default::default()
             }
             .into(),
             MenuItem::Separator,
             StandardItem {
                 label: "Quit Lan Mouse".into(),
-                activate: Box::new(|tray| tray.send(TrayEvent::Quit)),
+                activate: Box::new(|tray: &mut LanMouseTray| tray.send(TrayEvent::Quit)),
                 ..Default::default()
             }
             .into(),

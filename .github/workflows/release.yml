@@ -214,6 +214,8 @@ jobs:
         manifest-path: build-aux/de.feschber.LanMouse.yml
         bundle: lan-mouse.flatpak
         artifact-name: lan-mouse-x86_64.flatpak
+        cache-key: flatpak-builder-gnome50
+        restore-cache: false
 
   arch-release-build:
     runs-on: ubuntu-latest
