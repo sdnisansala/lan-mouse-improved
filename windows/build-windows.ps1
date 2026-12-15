@@ -46,6 +46,9 @@ if ($LASTEXITCODE -ne 0) { throw "Rust engine build failed with exit code $LASTE
 
 $packageMode = if ($NoPackage) { "None" } else { "MSIX" }
 $generatePackage = if ($NoPackage) { "false" } else { "true" }
-$publish = "call `"$devCmd`" -arch=x64 -host_arch=x64 -no_logo && `"$msbuild`" `"$project`" /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:WindowsPackageType=$packageMode /p:GenerateAppxPackageOnBuild=$generatePackage /p:WindowsAppSDKSelfContained=true /verbosity:minimal"
+$appxPackage = if ($NoPackage) { "false" } else { "true" }
+$msixTooling = if ($NoPackage) { "false" } else { "true" }
+$publishProfile = if ($NoPackage) { "" } else { "Properties\PublishProfiles\win10-x64.pubxml" }
+$publish = "call `"$devCmd`" -arch=x64 -host_arch=x64 -no_logo && `"$msbuild`" `"$project`" /restore /t:Publish /p:Configuration=Release /p:Platform=x64 /p:RuntimeIdentifier=win-x64 /p:SelfContained=true /p:WindowsPackageType=$packageMode /p:AppxPackage=$appxPackage /p:GenerateAppxPackageOnBuild=$generatePackage /p:EnableMsixTooling=$msixTooling /p:PublishProfile=$publishProfile /p:WindowsAppSDKSelfContained=true /verbosity:minimal"
 & $env:ComSpec /d /s /c $publish
 if ($LASTEXITCODE -ne 0) { throw "Windows app publish failed with exit code $LASTEXITCODE." }
