@@ -1839,6 +1839,7 @@ dependencies = [
  "futures-util",
  "pastey",
  "serde",
+ "tokio",
  "zbus",
 ]
 

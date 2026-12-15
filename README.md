@@ -46,7 +46,7 @@ flatpak-builder --user --install --install-deps-from=flathub build-aux/build bui
 flatpak run de.feschber.LanMouse
 ```
 
-GitHub Actions also builds an x86_64 `.flatpak` bundle on pushes to `main`; download it from the workflow run's artifacts. The bundle relies on the Flathub GNOME 48 runtime.
+GitHub Actions also builds an x86_64 `.flatpak` bundle on pushes to `main`; download it from the workflow run's artifacts. The bundle uses the supported Flathub GNOME 50 runtime.
 
 ## OS Support
 

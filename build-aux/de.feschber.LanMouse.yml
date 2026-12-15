@@ -1,11 +1,11 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/flatpak/flatpak-builder/refs/heads/main/data/flatpak-manifest.schema.json
 app-id: de.feschber.LanMouse
 runtime: org.gnome.Platform
-runtime-version: "48"
+runtime-version: "50"
 sdk: org.gnome.Sdk
 sdk-extensions:
-  - org.freedesktop.Sdk.Extension.rust-stable
-  - org.freedesktop.Sdk.Extension.llvm20
+  - org.freedesktop.Sdk.Extension.rust-stable//25.08
+  - org.freedesktop.Sdk.Extension.llvm20//25.08
 command: /app/bin/lan-mouse
 build-options:
   append-path: "/usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm20/bin"
@@ -17,7 +17,7 @@ build-options:
     build-args:
       "--share=network"
     prepend-ld-library-path:
-      "/usr/lib/sdk/llvm19/lib"
+    "/usr/lib/sdk/llvm20/lib"
 
 finish-args:
   - "--share=ipc"
