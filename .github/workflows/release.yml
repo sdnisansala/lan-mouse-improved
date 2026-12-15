@@ -270,7 +270,6 @@ jobs:
         prerelease: true
         generate_release_notes: true
         fail_on_unmatched_files: false
-        prerelease: true
         files: |
           lan-mouse-linux-x86_64/lan-mouse-linux-x86_64
           lan-mouse-linux-x86_64/target/release/bundle/deb/lan-mouse_*.deb
